@@ -1,0 +1,6 @@
+# Copiaza acest fisier ca application-local.properties (acelasi folder).
+# application-local.properties NU se urca pe Git (contine parola).
+
+spring.mail.username=sportlink.licenta@gmail.com
+spring.mail.password=PUNE_AICI_PAROLA_DE_APLICATIE_GOOGLE
+app.verification.from=sportlink.licenta@gmail.com

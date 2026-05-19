@@ -1,12 +1,20 @@
 package com.licenta.sport_link.domain;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 @Entity
 @Table(name = "users")
@@ -24,6 +32,21 @@ public class UserAccount {
 
     @Column(nullable = false, length = 100)
     private String name;
+
+    @Column(unique = true, length = 255)
+    private String email;
+
+    @Column(nullable = false)
+    private boolean emailVerified;
+
+    @Column(nullable = false)
+    private boolean onboardingComplete;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @Enumerated(EnumType.STRING)
+    @CollectionTable(name = "user_preferred_sports", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "sport")
+    private Set<Sport> preferredSports = new HashSet<>();
 
     public Long getId() {
         return id;
@@ -51,6 +74,38 @@ public class UserAccount {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
+    }
+
+    public boolean isOnboardingComplete() {
+        return onboardingComplete;
+    }
+
+    public void setOnboardingComplete(boolean onboardingComplete) {
+        this.onboardingComplete = onboardingComplete;
+    }
+
+    public Set<Sport> getPreferredSports() {
+        return preferredSports;
+    }
+
+    public void setPreferredSports(Set<Sport> preferredSports) {
+        this.preferredSports = preferredSports != null ? preferredSports : new HashSet<>();
     }
 
     @Override

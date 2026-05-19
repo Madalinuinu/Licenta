@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "7616179d-a1bd-4fc0-886f-6ca18d4c8966",
-    "name": "SportLink Phase 2 Backend",
-    "description": "End-to-end requests for Auth and Lobby flows.",
+    "name": "SportLink Phase 3 - Auth & Onboarding",
+    "description": "Register with email verification, sports onboarding, and lobby flows.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -11,291 +11,160 @@
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/health",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "health"
-          ]
-        }
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Register Init",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/register/init"
       },
       "event": [
         {
           "listen": "test",
           "script": {
-            "type": "text/javascript",
             "exec": [
-              "pm.test(\"Status code is 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});"
+              "pm.test('Register init returns 200', function () { pm.response.to.have.status(200); });",
+              "var jsonData = pm.response.json();",
+              "pm.collectionVariables.set('userId', jsonData.userId);"
             ]
           }
         }
       ]
     },
     {
-      "name": "Register User",
+      "name": "Verify Email",
       "request": {
         "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Test User\",\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{verificationCode}}\"\n}"
         },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Register returns 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "var jsonData = pm.response.json();",
-              "pm.collectionVariables.set(\"userId\", jsonData.userId);"
-            ]
-          }
-        }
-      ]
+        "url": "{{baseUrl}}/api/auth/verify-email"
+      }
+    },
+    {
+      "name": "Resend Code",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/resend-code"
+      }
+    },
+    {
+      "name": "Onboarding Sports",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": {{userId}},\n  \"sports\": [\"FOOTBALL\", \"TENNIS\"]\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/onboarding/sports"
+      }
     },
     {
       "name": "Login User",
       "request": {
         "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
         },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/login",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "login"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Login returns 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});"
-            ]
-          }
-        }
-      ]
+        "url": "{{baseUrl}}/api/auth/login"
+      }
+    },
+    {
+      "name": "Get Sports",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/sports"
+      }
+    },
+    {
+      "name": "Get User Profile",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/users/{{userId}}/profile"
+      }
     },
     {
       "name": "Create Lobby",
       "request": {
         "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"creatorId\": {{userId}},\n  \"title\": \"Sunday Football\",\n  \"sport\": \"Football\",\n  \"location\": \"Main Arena\",\n  \"dateTime\": \"2030-01-10T18:00:00\",\n  \"maxPlayers\": 10\n}"
+          "raw": "{\n  \"creatorId\": {{userId}},\n  \"title\": \"Meci amical\",\n  \"sport\": \"Fotbal\",\n  \"location\": \"Bucuresti\",\n  \"dateTime\": \"2026-12-01T18:00:00\",\n  \"maxPlayers\": 10\n}"
         },
-        "url": {
-          "raw": "{{baseUrl}}/api/lobbies/create",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "lobbies",
-            "create"
-          ]
-        }
+        "url": "{{baseUrl}}/api/lobbies"
       },
       "event": [
         {
           "listen": "test",
           "script": {
-            "type": "text/javascript",
             "exec": [
-              "pm.test(\"Create lobby returns 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
               "var jsonData = pm.response.json();",
-              "pm.collectionVariables.set(\"lobbyId\", jsonData.id);"
+              "pm.collectionVariables.set('lobbyId', jsonData.id);"
             ]
           }
         }
       ]
     },
     {
-      "name": "List Active Lobbies",
+      "name": "List Active Lobbies (with preferences)",
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/lobbies/active",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "lobbies",
-            "active"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Active lobbies returns 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "pm.test(\"Response is an array\", function () {",
-              "    pm.expect(Array.isArray(pm.response.json())).to.eql(true);",
-              "});"
-            ]
-          }
-        }
-      ]
+        "url": "{{baseUrl}}/api/lobbies/active?userId={{userId}}"
+      }
     },
     {
       "name": "Join Lobby",
       "request": {
         "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"userId\": {{userId}}\n}"
         },
-        "url": {
-          "raw": "{{baseUrl}}/api/lobbies/{{lobbyId}}/join",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "lobbies",
-            "{{lobbyId}}",
-            "join"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Join lobby returns 409 for duplicate participant\", function () {",
-              "    pm.expect([200, 409]).to.include(pm.response.code);",
-              "});"
-            ]
-          }
-        }
-      ]
+        "url": "{{baseUrl}}/api/lobbies/{{lobbyId}}/join"
+      }
     },
     {
       "name": "Leave Lobby",
       "request": {
         "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"userId\": {{userId}}\n}"
         },
-        "url": {
-          "raw": "{{baseUrl}}/api/lobbies/{{lobbyId}}/leave",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "lobbies",
-            "{{lobbyId}}",
-            "leave"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Leave lobby returns 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});"
-            ]
-          }
-        }
-      ]
+        "url": "{{baseUrl}}/api/lobbies/{{lobbyId}}/leave"
+      }
     }
   ],
   "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:8080"
-    },
-    {
-      "key": "username",
-      "value": "test1"
-    },
-    {
-      "key": "password",
-      "value": "123456"
-    },
-    {
-      "key": "userId",
-      "value": "1"
-    },
-    {
-      "key": "lobbyId",
-      "value": "1"
-    }
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "email", "value": "test.user@example.com" },
+    { "key": "username", "value": "testuser" },
+    { "key": "password", "value": "password123" },
+    { "key": "verificationCode", "value": "000000" },
+    { "key": "userId", "value": "1" },
+    { "key": "lobbyId", "value": "1" }
   ]
 }

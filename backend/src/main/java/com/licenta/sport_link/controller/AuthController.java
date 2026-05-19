@@ -2,7 +2,10 @@ package com.licenta.sport_link.controller;
 
 import com.licenta.sport_link.dto.AuthRequest;
 import com.licenta.sport_link.dto.AuthResponse;
-import com.licenta.sport_link.dto.RegisterRequest;
+import com.licenta.sport_link.dto.RegisterInitRequest;
+import com.licenta.sport_link.dto.ResendCodeRequest;
+import com.licenta.sport_link.dto.SetSportsRequest;
+import com.licenta.sport_link.dto.VerifyEmailRequest;
 import com.licenta.sport_link.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,9 +23,24 @@ public class AuthController {
         this.authService = authService;
     }
 
-    @PostMapping("/register")
-    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
-        return authService.register(request);
+    @PostMapping("/register/init")
+    public AuthResponse registerInit(@Valid @RequestBody RegisterInitRequest request) {
+        return authService.registerInit(request);
+    }
+
+    @PostMapping("/verify-email")
+    public AuthResponse verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        return authService.verifyEmail(request);
+    }
+
+    @PostMapping("/resend-code")
+    public void resendCode(@Valid @RequestBody ResendCodeRequest request) {
+        authService.resendVerificationCode(request);
+    }
+
+    @PostMapping("/onboarding/sports")
+    public AuthResponse completeOnboarding(@Valid @RequestBody SetSportsRequest request) {
+        return authService.completeOnboarding(request);
     }
 
     @PostMapping("/login")

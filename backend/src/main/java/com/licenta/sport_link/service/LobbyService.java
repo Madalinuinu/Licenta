@@ -1,13 +1,17 @@
 package com.licenta.sport_link.service;
 
 import com.licenta.sport_link.domain.Lobby;
+import com.licenta.sport_link.domain.Sport;
 import com.licenta.sport_link.domain.UserAccount;
 import com.licenta.sport_link.dto.CreateLobbyRequest;
 import com.licenta.sport_link.dto.LobbyResponse;
 import com.licenta.sport_link.repository.LobbyRepository;
 import com.licenta.sport_link.repository.UserAccountRepository;
+import com.licenta.sport_link.util.SportMatcher;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,9 +48,21 @@ public class LobbyService {
     }
 
     @Transactional(readOnly = true)
-    public List<LobbyResponse> getActiveLobbies() {
-        return lobbyRepository.findByDateTimeAfterOrderByDateTimeAsc(LocalDateTime.now())
-                .stream()
+    public List<LobbyResponse> getActiveLobbies(Long userId) {
+        List<Lobby> lobbies = lobbyRepository.findByDateTimeAfterOrderByDateTimeAsc(LocalDateTime.now());
+
+        if (userId == null) {
+            return lobbies.stream().map(LobbyResponse::from).toList();
+        }
+
+        Set<Sport> preferredSports = userAccountRepository.findById(userId)
+                .map(user -> user.getPreferredSports() != null ? user.getPreferredSports() : Set.<Sport>of())
+                .orElse(Set.of());
+
+        return lobbies.stream()
+                .sorted(Comparator
+                        .comparing((Lobby lobby) -> !SportMatcher.matchesPreferred(lobby.getSport(), preferredSports))
+                        .thenComparing(Lobby::getDateTime))
                 .map(LobbyResponse::from)
                 .toList();
     }

@@ -44,8 +44,29 @@ async function parseJsonSafe(response) {
   }
 }
 
-export function registerUser(payload) {
-  return request('/api/auth/register', {
+export function registerInit(payload) {
+  return request('/api/auth/register/init', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function verifyEmail(payload) {
+  return request('/api/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function resendVerificationCode(payload) {
+  return request('/api/auth/resend-code', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function completeOnboarding(payload) {
+  return request('/api/auth/onboarding/sports', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
@@ -58,8 +79,44 @@ export function loginUser(payload) {
   })
 }
 
-export function getActiveLobbies() {
-  return request('/api/lobbies/active')
+export function getSports() {
+  return request('/api/sports')
+}
+
+export function getUserProfile(userId) {
+  return request(`/api/users/${userId}/profile`)
+}
+
+export function updateUsername(payload) {
+  return request('/api/users/username', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function initiatePasswordChange(userId) {
+  return request(`/api/users/${userId}/password-change/init`, {
+    method: 'POST',
+  })
+}
+
+export function confirmPasswordChange(payload) {
+  return request('/api/users/password-change/confirm', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteAccount(payload) {
+  return request('/api/users/account', {
+    method: 'DELETE',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getActiveLobbies(userId) {
+  const query = userId ? `?userId=${userId}` : ''
+  return request(`/api/lobbies/active${query}`)
 }
 
 export function createLobby(payload) {

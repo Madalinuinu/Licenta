@@ -1,5 +1,8 @@
 HELP.md
 target/
+
+# Config local cu parole (email SMTP etc.)
+**/application-local.properties
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
