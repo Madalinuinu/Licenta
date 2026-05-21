@@ -44,12 +44,22 @@ public class EmailVerificationService {
 
     @Transactional
     public void sendVerificationCode(UserAccount user) {
-        sendCode(user, VerificationPurpose.EMAIL_VERIFICATION);
+        sendCode(user, VerificationPurpose.EMAIL_VERIFICATION, null);
     }
 
     @Transactional
     public void sendPasswordChangeCode(UserAccount user) {
-        sendCode(user, VerificationPurpose.PASSWORD_CHANGE);
+        sendCode(user, VerificationPurpose.PASSWORD_CHANGE, null);
+    }
+
+    @Transactional
+    public void sendPasswordResetCode(UserAccount user) {
+        sendCode(user, VerificationPurpose.PASSWORD_RESET, null);
+    }
+
+    @Transactional
+    public void sendEmailChangeCode(UserAccount user, String newEmail) {
+        sendCode(user, VerificationPurpose.EMAIL_CHANGE, normalizeEmail(newEmail));
     }
 
     @Transactional
@@ -63,7 +73,21 @@ public class EmailVerificationService {
         verifyCode(user, submittedCode, VerificationPurpose.PASSWORD_CHANGE);
     }
 
-    private void sendCode(UserAccount user, VerificationPurpose purpose) {
+    @Transactional
+    public void verifyPasswordResetCode(UserAccount user, String submittedCode) {
+        verifyCode(user, submittedCode, VerificationPurpose.PASSWORD_RESET);
+    }
+
+    @Transactional
+    public void verifyEmailChangeCode(UserAccount user, String submittedCode, String expectedNewEmail) {
+        EmailVerificationCode activeCode = verifyCode(user, submittedCode, VerificationPurpose.EMAIL_CHANGE);
+        String pendingEmail = activeCode.getPendingEmail();
+        if (pendingEmail == null || !pendingEmail.equals(normalizeEmail(expectedNewEmail))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email confirmation does not match");
+        }
+    }
+
+    private void sendCode(UserAccount user, VerificationPurpose purpose, String pendingEmail) {
         enforceResendCooldown(user.getId(), purpose);
 
         verificationCodeRepository.invalidateActiveCodesForUserAndPurpose(user, purpose);
@@ -78,18 +102,20 @@ public class EmailVerificationService {
         verificationCode.setUsed(false);
         verificationCode.setCreatedAt(now);
         verificationCode.setPurpose(purpose);
+        verificationCode.setPendingEmail(pendingEmail);
         verificationCodeRepository.save(verificationCode);
 
-        if (purpose == VerificationPurpose.PASSWORD_CHANGE) {
-            sendPasswordChangeEmail(user.getEmail(), code);
-        } else {
-            sendRegistrationEmail(user.getEmail(), code);
+        switch (purpose) {
+            case PASSWORD_CHANGE -> sendPasswordChangeEmail(user.getEmail(), code);
+            case PASSWORD_RESET -> sendPasswordResetEmail(user.getEmail(), code);
+            case EMAIL_CHANGE -> sendEmailChangeEmail(pendingEmail, code);
+            default -> sendRegistrationEmail(user.getEmail(), code);
         }
 
         lastResendByKey.put(cooldownKey(user.getId(), purpose), now);
     }
 
-    private void verifyCode(UserAccount user, String submittedCode, VerificationPurpose purpose) {
+    private EmailVerificationCode verifyCode(UserAccount user, String submittedCode, VerificationPurpose purpose) {
         EmailVerificationCode activeCode = verificationCodeRepository
                 .findFirstByUserAndPurposeAndUsedFalseOrderByCreatedAtDesc(user, purpose)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -107,6 +133,11 @@ public class EmailVerificationService {
 
         activeCode.setUsed(true);
         verificationCodeRepository.save(activeCode);
+        return activeCode;
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase();
     }
 
     private void enforceResendCooldown(Long userId, VerificationPurpose purpose) {
@@ -149,6 +180,24 @@ public class EmailVerificationService {
                 "Cod schimbare parola SportLink",
                 buildEmailHtml("Schimbare parola", "Codul tau pentru schimbarea parolei este:", code,
                         "Daca nu ai solicitat schimbarea parolei, ignora acest email.")
+        );
+    }
+
+    private void sendPasswordResetEmail(String toEmail, String code) {
+        sendHtmlEmail(
+                toEmail,
+                "Resetare parola SportLink",
+                buildEmailHtml("Resetare parola", "Codul tau pentru resetarea parolei este:", code,
+                        "Daca nu ai solicitat resetarea parolei, ignora acest email.")
+        );
+    }
+
+    private void sendEmailChangeEmail(String toEmail, String code) {
+        sendHtmlEmail(
+                toEmail,
+                "Confirmare email nou SportLink",
+                buildEmailHtml("Schimbare email", "Codul tau pentru confirmarea noului email este:", code,
+                        "Daca nu ai solicitat schimbarea emailului, ignora acest email.")
         );
     }
 

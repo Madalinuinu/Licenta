@@ -8,10 +8,17 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface LobbyRepository extends JpaRepository<Lobby, Long> {
-    List<Lobby> findByDateTimeAfterOrderByDateTimeAsc(LocalDateTime now);
 
-    List<Lobby> findByCreator_Id(Long creatorId);
+    @Query("""
+            SELECT DISTINCT l FROM Lobby l
+            JOIN l.memberships m
+            WHERE l.dateTime > :now
+            ORDER BY l.dateTime ASC
+            """)
+    List<Lobby> findActiveLobbiesWithParticipants(@Param("now") LocalDateTime now);
 
-    @Query("SELECT DISTINCT l FROM Lobby l JOIN l.participants p WHERE p.id = :userId")
+    List<Lobby> findByHost_Id(Long hostId);
+
+    @Query("SELECT DISTINCT l FROM Lobby l JOIN l.memberships m WHERE m.user.id = :userId")
     List<Lobby> findLobbiesWithParticipant(@Param("userId") Long userId);
 }

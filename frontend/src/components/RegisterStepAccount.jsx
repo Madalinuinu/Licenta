@@ -1,5 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { checkUsernameAvailable } from '../sportlinkApi.js'
+import { getPasswordStrength } from '../utils/passwordStrength.js'
 import { normalizeUsername, validateUsername } from '../utils/usernameValidation.js'
+import PasswordField from './PasswordField.jsx'
 
 export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
   const [form, setForm] = useState({
@@ -7,8 +10,35 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
     username: '',
     password: '',
     confirmPassword: '',
+    acceptedTerms: false,
   })
   const [validationError, setValidationError] = useState('')
+  const [usernameStatus, setUsernameStatus] = useState({ checking: false, available: null, message: '' })
+
+  const strength = getPasswordStrength(form.password)
+
+  useEffect(() => {
+    if (!form.username || validateUsername(form.username)) {
+      setUsernameStatus({ checking: false, available: null, message: '' })
+      return undefined
+    }
+
+    const timer = window.setTimeout(async () => {
+      setUsernameStatus({ checking: true, available: null, message: '' })
+      try {
+        const response = await checkUsernameAvailable(normalizeUsername(form.username))
+        setUsernameStatus({
+          checking: false,
+          available: response.available,
+          message: response.message ?? '',
+        })
+      } catch {
+        setUsernameStatus({ checking: false, available: null, message: '' })
+      }
+    }, 400)
+
+    return () => window.clearTimeout(timer)
+  }, [form.username])
 
   function updateField(field, value) {
     if (field === 'username') {
@@ -22,6 +52,11 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
     event.preventDefault()
     setValidationError('')
 
+    if (!form.acceptedTerms) {
+      setValidationError('Trebuie sa accepti termenii si conditiile.')
+      return
+    }
+
     if (!isValidEmail(form.email)) {
       setValidationError('Introdu o adresa de email valida.')
       return
@@ -30,6 +65,11 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
     const usernameError = validateUsername(form.username)
     if (usernameError) {
       setValidationError(usernameError)
+      return
+    }
+
+    if (usernameStatus.available === false) {
+      setValidationError(usernameStatus.message || 'Username-ul nu este disponibil.')
       return
     }
 
@@ -47,6 +87,7 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
       email: form.email.trim(),
       username: normalizeUsername(form.username),
       password: form.password,
+      acceptedTerms: true,
     })
   }
 
@@ -64,6 +105,7 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
         value={form.email}
         onChange={(event) => updateField('email', event.target.value)}
         required
+        autoComplete="email"
       />
       <input
         type="text"
@@ -73,21 +115,52 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
         required
         autoComplete="username"
       />
-      <input
-        type="password"
-        placeholder="Parola"
+      {form.username && (
+        <p
+          className={
+            usernameStatus.checking
+              ? 'hint'
+              : usernameStatus.available
+                ? 'message success'
+                : usernameStatus.available === false
+                  ? 'message error'
+                  : 'hint'
+          }
+        >
+          {usernameStatus.checking
+            ? 'Se verifica username-ul...'
+            : usernameStatus.available === true
+              ? 'Username disponibil'
+              : usernameStatus.available === false
+                ? usernameStatus.message || 'Username indisponibil'
+                : ''}
+        </p>
+      )}
+      <PasswordField
         value={form.password}
         onChange={(event) => updateField('password', event.target.value)}
-        required
+        autoComplete="new-password"
       />
-      <input
-        type="password"
-        placeholder="Confirma parola"
+      {form.password && (
+        <p className={`password-strength ${strength.className}`}>
+          Puterea parolei: {strength.label}
+        </p>
+      )}
+      <PasswordField
         value={form.confirmPassword}
         onChange={(event) => updateField('confirmPassword', event.target.value)}
-        required
+        placeholder="Confirma parola"
+        autoComplete="new-password"
       />
-      <button type="submit" disabled={isSubmitting}>
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={form.acceptedTerms}
+          onChange={(event) => updateField('acceptedTerms', event.target.checked)}
+        />
+        Accept termenii si conditiile SportLink
+      </label>
+      <button type="submit" disabled={isSubmitting || usernameStatus.checking}>
         {isSubmitting ? 'Se trimite...' : 'Next'}
       </button>
     </form>

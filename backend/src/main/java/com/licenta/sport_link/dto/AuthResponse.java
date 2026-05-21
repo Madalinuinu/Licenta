@@ -11,9 +11,15 @@ public record AuthResponse(
         String email,
         boolean emailVerified,
         boolean onboardingComplete,
-        List<String> preferredSports
+        List<String> preferredSports,
+        String accessToken,
+        Long expiresInSeconds
 ) {
     public static AuthResponse from(UserAccount user) {
+        return from(user, null, null);
+    }
+
+    public static AuthResponse from(UserAccount user, String accessToken, Long expiresInSeconds) {
         List<String> sports = user.getPreferredSports().stream()
                 .map(Sport::name)
                 .sorted()
@@ -26,7 +32,9 @@ public record AuthResponse(
                 user.getEmail(),
                 user.isEmailVerified(),
                 user.isOnboardingComplete(),
-                sports
+                sports,
+                accessToken,
+                expiresInSeconds
         );
     }
 }

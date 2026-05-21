@@ -1,16 +1,19 @@
 package com.licenta.sport_link.service;
 
 import com.licenta.sport_link.domain.Lobby;
+import com.licenta.sport_link.domain.LobbyMembership;
 import com.licenta.sport_link.domain.Sport;
 import com.licenta.sport_link.domain.UserAccount;
 import com.licenta.sport_link.dto.CreateLobbyRequest;
 import com.licenta.sport_link.dto.LobbyResponse;
+import com.licenta.sport_link.repository.LobbyMembershipRepository;
 import com.licenta.sport_link.repository.LobbyRepository;
 import com.licenta.sport_link.repository.UserAccountRepository;
 import com.licenta.sport_link.util.SportMatcher;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -21,10 +24,16 @@ import org.springframework.web.server.ResponseStatusException;
 public class LobbyService {
 
     private final LobbyRepository lobbyRepository;
+    private final LobbyMembershipRepository membershipRepository;
     private final UserAccountRepository userAccountRepository;
 
-    public LobbyService(LobbyRepository lobbyRepository, UserAccountRepository userAccountRepository) {
+    public LobbyService(
+            LobbyRepository lobbyRepository,
+            LobbyMembershipRepository membershipRepository,
+            UserAccountRepository userAccountRepository
+    ) {
         this.lobbyRepository = lobbyRepository;
+        this.membershipRepository = membershipRepository;
         this.userAccountRepository = userAccountRepository;
     }
 
@@ -33,6 +42,7 @@ public class LobbyService {
         validateCreateLobbyRequest(request);
 
         UserAccount creator = getUserOrThrow(request.creatorId());
+        LocalDateTime now = LocalDateTime.now();
 
         Lobby lobby = new Lobby();
         lobby.setTitle(request.title().trim());
@@ -41,7 +51,8 @@ public class LobbyService {
         lobby.setDateTime(request.dateTime());
         lobby.setMaxPlayers(request.maxPlayers());
         lobby.setCreator(creator);
-        lobby.getParticipants().add(creator);
+        lobby.setHost(creator);
+        addMember(lobby, creator, now);
 
         Lobby saved = lobbyRepository.save(lobby);
         return LobbyResponse.from(saved);
@@ -49,7 +60,7 @@ public class LobbyService {
 
     @Transactional(readOnly = true)
     public List<LobbyResponse> getActiveLobbies(Long userId) {
-        List<Lobby> lobbies = lobbyRepository.findByDateTimeAfterOrderByDateTimeAsc(LocalDateTime.now());
+        List<Lobby> lobbies = lobbyRepository.findActiveLobbiesWithParticipants(LocalDateTime.now());
 
         if (userId == null) {
             return lobbies.stream().map(LobbyResponse::from).toList();
@@ -60,6 +71,7 @@ public class LobbyService {
                 .orElse(Set.of());
 
         return lobbies.stream()
+                .filter(lobby -> lobby.getParticipantCount() > 0)
                 .sorted(Comparator
                         .comparing((Lobby lobby) -> !SportMatcher.matchesPreferred(lobby.getSport(), preferredSports))
                         .thenComparing(Lobby::getDateTime))
@@ -77,23 +89,21 @@ public class LobbyService {
         UserAccount user = getUserOrThrow(userId);
         ensureLobbyIsJoinable(lobby);
 
-        boolean alreadyJoined = lobby.getParticipants().stream()
-                .anyMatch(participant -> participant.getId().equals(userId));
-        if (alreadyJoined) {
+        if (membershipRepository.existsByLobby_IdAndUser_Id(lobbyId, userId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already in this lobby");
         }
 
-        if (lobby.getParticipants().size() >= lobby.getMaxPlayers()) {
+        if (lobby.getParticipantCount() >= lobby.getMaxPlayers()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lobby is full");
         }
 
-        lobby.getParticipants().add(user);
+        addMember(lobby, user, LocalDateTime.now());
         Lobby saved = lobbyRepository.save(lobby);
         return LobbyResponse.from(saved);
     }
 
     @Transactional
-    public LobbyResponse leaveLobby(Long lobbyId, Long userId) {
+    public Optional<LobbyResponse> leaveLobby(Long lobbyId, Long userId) {
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId is required");
         }
@@ -101,13 +111,56 @@ public class LobbyService {
         Lobby lobby = getLobbyOrThrow(lobbyId);
         getUserOrThrow(userId);
 
-        boolean removed = lobby.getParticipants().removeIf(participant -> participant.getId().equals(userId));
-        if (!removed) {
+        boolean wasHost = lobby.getHost().getId().equals(userId);
+        boolean wasMember = removeMember(lobby, userId);
+        if (!wasMember) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User is not in this lobby");
         }
 
+        if (lobby.getParticipantCount() == 0) {
+            lobbyRepository.delete(lobby);
+            return Optional.empty();
+        }
+
+        if (wasHost) {
+            promoteNextHost(lobby);
+        }
+
         Lobby saved = lobbyRepository.save(lobby);
-        return LobbyResponse.from(saved);
+        return Optional.of(LobbyResponse.from(saved));
+    }
+
+    @Transactional
+    public void removeUserFromAllLobbies(Long userId) {
+        List<Long> lobbyIds = membershipRepository.findByUser_Id(userId).stream()
+                .map(membership -> membership.getLobby().getId())
+                .distinct()
+                .toList();
+        for (Long lobbyId : lobbyIds) {
+            leaveLobby(lobbyId, userId);
+        }
+    }
+
+    private void promoteNextHost(Lobby lobby) {
+        LobbyMembership nextHostMembership = lobby.getMemberships().stream()
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Lobby has no remaining members to assign as host"
+                ));
+        lobby.setHost(nextHostMembership.getUser());
+    }
+
+    private void addMember(Lobby lobby, UserAccount user, LocalDateTime joinedAt) {
+        LobbyMembership membership = new LobbyMembership();
+        membership.setLobby(lobby);
+        membership.setUser(user);
+        membership.setJoinedAt(joinedAt);
+        lobby.getMemberships().add(membership);
+    }
+
+    private boolean removeMember(Lobby lobby, Long userId) {
+        return lobby.getMemberships().removeIf(membership -> membership.getUser().getId().equals(userId));
     }
 
     private void validateCreateLobbyRequest(CreateLobbyRequest request) {

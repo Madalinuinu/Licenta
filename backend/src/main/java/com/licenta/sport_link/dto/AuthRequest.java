@@ -9,6 +9,7 @@ public record AuthRequest(
         String username,
         @NotBlank(message = "password is required")
         @Size(min = 6, max = 255, message = "password must be between 6 and 255 characters")
-        String password
+        String password,
+        Boolean rememberMe
 ) {
 }

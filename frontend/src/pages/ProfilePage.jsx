@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import PasswordField from '../components/PasswordField.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
+  confirmEmailChange,
   confirmPasswordChange,
   deleteAccount,
   getUserProfile,
+  initiateEmailChange,
   initiatePasswordChange,
   updateUsername,
 } from '../sportlinkApi.js'
@@ -26,7 +29,13 @@ export default function ProfilePage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [isPasswordBusy, setIsPasswordBusy] = useState(false)
 
+  const [emailChangeVisible, setEmailChangeVisible] = useState(false)
+  const [newEmail, setNewEmail] = useState('')
+  const [emailChangeCode, setEmailChangeCode] = useState('')
+  const [isEmailBusy, setIsEmailBusy] = useState(false)
+
   const [deleteConfirmUsername, setDeleteConfirmUsername] = useState('')
+  const [deleteConfirmPassword, setDeleteConfirmPassword] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
@@ -39,7 +48,7 @@ export default function ProfilePage() {
       .catch((loadError) => setError(loadError.message))
   }, [user?.userId, user?.username])
 
-  const canDelete = user && deleteConfirmUsername === user.username
+  const canDelete = user && deleteConfirmUsername === user.username && deleteConfirmPassword.length >= 6
 
   async function handleUsernameSave(event) {
     event.preventDefault()
@@ -121,6 +130,49 @@ export default function ProfilePage() {
     }
   }
 
+  async function handleSendEmailChangeCode() {
+    setError('')
+    setSuccess('')
+    setIsEmailBusy(true)
+    try {
+      await initiateEmailChange({ newEmail: newEmail.trim() })
+      setEmailChangeVisible(true)
+      setSuccess(`Cod trimis la ${newEmail.trim()}. Confirma noul email.`)
+    } catch (sendError) {
+      setError(sendError.message)
+    } finally {
+      setIsEmailBusy(false)
+    }
+  }
+
+  async function handleConfirmEmailChange(event) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    if (emailChangeCode.length !== 6) {
+      setError('Codul trebuie sa aiba 6 cifre.')
+      return
+    }
+
+    setIsEmailBusy(true)
+    try {
+      const response = await confirmEmailChange({
+        newEmail: newEmail.trim(),
+        code: emailChangeCode.trim(),
+      })
+      updateUser(response)
+      setProfile((current) => (current ? { ...current, email: response.email } : current))
+      setEmailChangeVisible(false)
+      setEmailChangeCode('')
+      setSuccess('Email actualizat cu succes.')
+    } catch (confirmError) {
+      setError(confirmError.message)
+    } finally {
+      setIsEmailBusy(false)
+    }
+  }
+
   async function handleDeleteAccount() {
     if (!canDelete) {
       return
@@ -133,8 +185,9 @@ export default function ProfilePage() {
       await deleteAccount({
         userId: user.userId,
         confirmUsername: deleteConfirmUsername,
+        confirmPassword: deleteConfirmPassword,
       })
-      logout()
+      await logout()
       navigate('/', { replace: true })
     } catch (deleteError) {
       setError(deleteError.message)
@@ -181,6 +234,37 @@ export default function ProfilePage() {
       </div>
 
       <div className="card profile-card">
+        <h3>Schimba email</h3>
+        <div className="form">
+          <input
+            type="email"
+            placeholder="Email nou"
+            value={newEmail}
+            onChange={(event) => setNewEmail(event.target.value)}
+          />
+          <button type="button" onClick={handleSendEmailChangeCode} disabled={isEmailBusy || !newEmail}>
+            {isEmailBusy ? 'Se trimite...' : 'Trimite cod pe noul email'}
+          </button>
+        </div>
+        {emailChangeVisible && (
+          <form onSubmit={handleConfirmEmailChange} className="form">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Cod 6 cifre"
+              value={emailChangeCode}
+              onChange={(event) => setEmailChangeCode(event.target.value.replace(/\D/g, ''))}
+              required
+            />
+            <button type="submit" disabled={isEmailBusy}>
+              {isEmailBusy ? 'Se confirma...' : 'Confirma email nou'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      <div className="card profile-card">
         <h3>Schimba parola</h3>
         {!passwordFormVisible ? (
           <button type="button" onClick={handleSendPasswordCode} disabled={isPasswordBusy}>
@@ -198,19 +282,17 @@ export default function ProfilePage() {
               onChange={(event) => setPasswordCode(event.target.value.replace(/\D/g, ''))}
               required
             />
-            <input
-              type="password"
-              placeholder="Parola noua"
+            <PasswordField
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
-              required
+              placeholder="Parola noua"
+              autoComplete="new-password"
             />
-            <input
-              type="password"
-              placeholder="Confirma parola noua"
+            <PasswordField
               value={confirmNewPassword}
               onChange={(event) => setConfirmNewPassword(event.target.value)}
-              required
+              placeholder="Confirma parola noua"
+              autoComplete="new-password"
             />
             <button type="submit" disabled={isPasswordBusy}>
               {isPasswordBusy ? 'Se salveaza...' : 'Salveaza parola noua'}
@@ -223,13 +305,19 @@ export default function ProfilePage() {
         <h3>Sterge contul</h3>
         <p className="hint">
           Aceasta actiune este permanenta. Pentru confirmare, scrie username-ul tau:{' '}
-          <strong>{user.username}</strong>
+          <strong>{user.username}</strong> si parola curenta.
         </p>
         <input
           type="text"
           placeholder={`Scrie "${user.username}" pentru confirmare`}
           value={deleteConfirmUsername}
           onChange={(event) => setDeleteConfirmUsername(event.target.value)}
+        />
+        <PasswordField
+          value={deleteConfirmPassword}
+          onChange={(event) => setDeleteConfirmPassword(event.target.value)}
+          placeholder="Parola curenta"
+          autoComplete="current-password"
         />
         <button
           type="button"

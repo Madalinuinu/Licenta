@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import PasswordField from '../components/PasswordField.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { loginUser } from '../sportlinkApi.js'
 import { saveRegistrationDraft } from '../utils/userStorage.js'
@@ -10,7 +11,7 @@ export default function AuthPage() {
   const [searchParams] = useSearchParams()
   const initialTab = searchParams.get('tab') === 'register' ? 'register' : 'login'
   const [tab, setTab] = useState(initialTab)
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState({ username: '', password: '', rememberMe: false })
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -24,7 +25,11 @@ export default function AuthPage() {
     setIsSubmitting(true)
 
     try {
-      const response = await loginUser(form)
+      const response = await loginUser({
+        username: form.username,
+        password: form.password,
+        rememberMe: form.rememberMe,
+      })
 
       if (!response.onboardingComplete) {
         saveRegistrationDraft({
@@ -87,17 +92,27 @@ export default function AuthPage() {
             value={form.username}
             onChange={(event) => updateField('username', event.target.value)}
             required
+            autoComplete="username"
           />
-          <input
-            type="password"
-            placeholder="Parola"
+          <PasswordField
             value={form.password}
             onChange={(event) => updateField('password', event.target.value)}
-            required
+            autoComplete="current-password"
           />
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.rememberMe}
+              onChange={(event) => updateField('rememberMe', event.target.checked)}
+            />
+            Tine-ma minte (7 zile)
+          </label>
           <button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Se autentifica...' : 'Login'}
           </button>
+          <p className="hint">
+            <Link to="/forgot-password">Ai uitat parola?</Link>
+          </p>
           {error.toLowerCase().includes('email not verified') && (
             <p className="hint">
               <Link to="/register?step=verify">Continua verificarea emailului</Link>

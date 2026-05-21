@@ -7,6 +7,8 @@ public record DeleteAccountRequest(
         @NotNull(message = "userId is required")
         Long userId,
         @NotBlank(message = "confirmUsername is required")
-        String confirmUsername
+        String confirmUsername,
+        @NotBlank(message = "confirmPassword is required")
+        String confirmPassword
 ) {
 }

@@ -1,5 +1,6 @@
 package com.licenta.sport_link.domain;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -7,15 +8,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
-import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 @Entity
 @Table(name = "lobbies")
@@ -44,14 +44,13 @@ public class Lobby {
     @JoinColumn(name = "creator_id", nullable = false)
     private UserAccount creator;
 
-    @ManyToMany
-    @JoinTable(
-            name = "user_lobby",
-            joinColumns = @JoinColumn(name = "lobby_id"),
-            inverseJoinColumns = @JoinColumn(name = "user_id"),
-            uniqueConstraints = @UniqueConstraint(columnNames = {"lobby_id", "user_id"})
-    )
-    private Set<UserAccount> participants = new LinkedHashSet<>();
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "host_id", nullable = false)
+    private UserAccount host;
+
+    @OneToMany(mappedBy = "lobby", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("joinedAt ASC")
+    private List<LobbyMembership> memberships = new ArrayList<>();
 
     public Long getId() {
         return id;
@@ -105,8 +104,20 @@ public class Lobby {
         this.creator = creator;
     }
 
-    public Set<UserAccount> getParticipants() {
-        return participants;
+    public UserAccount getHost() {
+        return host;
+    }
+
+    public void setHost(UserAccount host) {
+        this.host = host;
+    }
+
+    public List<LobbyMembership> getMemberships() {
+        return memberships;
+    }
+
+    public int getParticipantCount() {
+        return memberships.size();
     }
 
     @Override

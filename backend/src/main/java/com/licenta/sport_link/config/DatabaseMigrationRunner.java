@@ -24,6 +24,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         migrateUsersTable();
         migrateVerificationCodesTable();
+        migrateLobbyHostAndMemberships();
         log.info("Database schema migration check completed.");
     }
 
@@ -34,6 +35,9 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             );
             jdbcTemplate.update(
                     "UPDATE email_verification_codes SET purpose = 'EMAIL_VERIFICATION' WHERE purpose IS NULL"
+            );
+            jdbcTemplate.execute(
+                    "ALTER TABLE email_verification_codes ADD COLUMN IF NOT EXISTS pending_email VARCHAR(255)"
             );
         } catch (Exception exception) {
             log.debug("verification codes purpose column: {}", exception.getMessage());
@@ -61,6 +65,53 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN onboarding_complete SET NOT NULL");
         } catch (Exception exception) {
             log.debug("onboarding_complete already NOT NULL: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateLobbyHostAndMemberships() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS host_id BIGINT");
+            jdbcTemplate.update("UPDATE lobbies SET host_id = creator_id WHERE host_id IS NULL");
+
+            jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS lobby_memberships (
+                        id BIGSERIAL PRIMARY KEY,
+                        lobby_id BIGINT NOT NULL,
+                        user_id BIGINT NOT NULL,
+                        joined_at TIMESTAMP NOT NULL,
+                        CONSTRAINT uq_lobby_membership UNIQUE (lobby_id, user_id)
+                    )
+                    """);
+
+            jdbcTemplate.update("""
+                    INSERT INTO lobby_memberships (lobby_id, user_id, joined_at)
+                    SELECT ul.lobby_id, ul.user_id, CURRENT_TIMESTAMP
+                    FROM user_lobby ul
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM lobby_memberships lm
+                        WHERE lm.lobby_id = ul.lobby_id AND lm.user_id = ul.user_id
+                    )
+                    """);
+
+            jdbcTemplate.update("""
+                    UPDATE lobbies l
+                    SET host_id = (
+                        SELECT lm.user_id
+                        FROM lobby_memberships lm
+                        WHERE lm.lobby_id = l.id
+                        ORDER BY lm.joined_at ASC
+                        LIMIT 1
+                    )
+                    WHERE host_id IS NULL
+                      AND EXISTS (SELECT 1 FROM lobby_memberships lm WHERE lm.lobby_id = l.id)
+                    """);
+
+            jdbcTemplate.update("""
+                    DELETE FROM lobbies l
+                    WHERE NOT EXISTS (SELECT 1 FROM lobby_memberships lm WHERE lm.lobby_id = l.id)
+                    """);
+        } catch (Exception exception) {
+            log.debug("lobby host/membership migration: {}", exception.getMessage());
         }
     }
 

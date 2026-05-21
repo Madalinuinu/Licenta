@@ -4,12 +4,20 @@ import com.licenta.sport_link.domain.Sport;
 import com.licenta.sport_link.domain.UserAccount;
 import com.licenta.sport_link.dto.AuthRequest;
 import com.licenta.sport_link.dto.AuthResponse;
+import com.licenta.sport_link.dto.ForgotPasswordConfirmRequest;
+import com.licenta.sport_link.dto.ForgotPasswordInitRequest;
 import com.licenta.sport_link.dto.RegisterInitRequest;
 import com.licenta.sport_link.dto.ResendCodeRequest;
 import com.licenta.sport_link.dto.SetSportsRequest;
+import com.licenta.sport_link.dto.UsernameAvailableResponse;
 import com.licenta.sport_link.dto.VerifyEmailRequest;
 import com.licenta.sport_link.repository.UserAccountRepository;
+import com.licenta.sport_link.security.JwtService;
+import com.licenta.sport_link.security.JwtService.TokenDetails;
+import com.licenta.sport_link.security.TokenBlacklistService;
 import com.licenta.sport_link.util.UsernameValidator;
+import io.jsonwebtoken.Claims;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -25,19 +33,29 @@ public class AuthService {
     private final UserAccountRepository userAccountRepository;
     private final EmailVerificationService emailVerificationService;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final TokenBlacklistService tokenBlacklistService;
 
     public AuthService(
             UserAccountRepository userAccountRepository,
             EmailVerificationService emailVerificationService,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            TokenBlacklistService tokenBlacklistService
     ) {
         this.userAccountRepository = userAccountRepository;
         this.emailVerificationService = emailVerificationService;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @Transactional
     public AuthResponse registerInit(RegisterInitRequest request) {
+        if (!Boolean.TRUE.equals(request.acceptedTerms())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You must accept the terms and conditions");
+        }
+
         String email = normalizeEmail(request.email());
         String username = UsernameValidator.normalize(request.username());
         UsernameValidator.validate(username);
@@ -105,7 +123,8 @@ public class AuthService {
         user.setOnboardingComplete(true);
 
         UserAccount saved = userAccountRepository.save(user);
-        return AuthResponse.from(saved);
+        TokenDetails token = jwtService.generateToken(saved.getId(), false);
+        return AuthResponse.from(saved, token.token(), token.expiresInSeconds());
     }
 
     @Transactional
@@ -114,7 +133,6 @@ public class AuthService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 
         if (!passwordEncoder.matches(request.password().trim(), user.getPassword())) {
-            // Support legacy plain-text passwords from earlier MVP data.
             if (!user.getPassword().equals(request.password().trim())) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
             }
@@ -129,7 +147,59 @@ public class AuthService {
             );
         }
 
-        return AuthResponse.from(user);
+        boolean rememberMe = Boolean.TRUE.equals(request.rememberMe());
+        TokenDetails token = jwtService.generateToken(user.getId(), rememberMe);
+        return AuthResponse.from(user, token.token(), token.expiresInSeconds());
+    }
+
+    @Transactional(readOnly = true)
+    public UsernameAvailableResponse checkUsernameAvailable(String username) {
+        String normalized = UsernameValidator.normalize(username);
+        try {
+            UsernameValidator.validate(normalized);
+        } catch (ResponseStatusException exception) {
+            return new UsernameAvailableResponse(false, exception.getReason());
+        }
+
+        if (userAccountRepository.existsByUsername(normalized)) {
+            return new UsernameAvailableResponse(false, "Username already in use");
+        }
+
+        return new UsernameAvailableResponse(true, "Username is available");
+    }
+
+    @Transactional
+    public void initiateForgotPassword(ForgotPasswordInitRequest request) {
+        String email = normalizeEmail(request.email());
+        userAccountRepository.findByEmail(email).ifPresent(emailVerificationService::sendPasswordResetCode);
+    }
+
+    @Transactional
+    public void confirmForgotPassword(ForgotPasswordConfirmRequest request) {
+        String email = normalizeEmail(request.email());
+        UserAccount user = userAccountRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired reset request"));
+
+        emailVerificationService.verifyPasswordResetCode(user, request.code());
+        user.setPassword(passwordEncoder.encode(request.newPassword().trim()));
+        userAccountRepository.save(user);
+    }
+
+    public void logout(String bearerToken) {
+        if (bearerToken == null || !bearerToken.startsWith("Bearer ")) {
+            return;
+        }
+
+        String token = bearerToken.substring(7);
+        try {
+            Claims claims = jwtService.parseClaims(token);
+            String jti = claims.getId();
+            if (jti != null && claims.getExpiration() != null) {
+                tokenBlacklistService.revoke(jti, claims.getExpiration().toInstant());
+            }
+        } catch (Exception ignored) {
+            // Token already invalid or expired.
+        }
     }
 
     private Optional<UserAccount> findUserByUsernameOrEmail(String identifier) {

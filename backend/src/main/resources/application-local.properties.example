@@ -4,3 +4,6 @@
 spring.mail.username=sportlink.licenta@gmail.com
 spring.mail.password=PUNE_AICI_PAROLA_DE_APLICATIE_GOOGLE
 app.verification.from=sportlink.licenta@gmail.com
+
+# Optional: secret JWT pentru productie (minim 32 caractere)
+# app.jwt.secret=schimba-cu-un-string-lung-si-aleatoriu

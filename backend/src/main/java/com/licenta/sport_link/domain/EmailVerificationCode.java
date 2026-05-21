@@ -42,6 +42,9 @@ public class EmailVerificationCode {
     @Column(nullable = false, length = 30)
     private VerificationPurpose purpose = VerificationPurpose.EMAIL_VERIFICATION;
 
+    @Column(length = 255)
+    private String pendingEmail;
+
     public Long getId() {
         return id;
     }
@@ -92,6 +95,14 @@ public class EmailVerificationCode {
 
     public void setPurpose(VerificationPurpose purpose) {
         this.purpose = purpose;
+    }
+
+    public String getPendingEmail() {
+        return pendingEmail;
+    }
+
+    public void setPendingEmail(String pendingEmail) {
+        this.pendingEmail = pendingEmail;
     }
 
     @Override

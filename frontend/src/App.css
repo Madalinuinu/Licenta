@@ -173,6 +173,12 @@ button:disabled {
   padding: 2px 8px;
 }
 
+.badge-host {
+  background: #fff3e0;
+  color: #e65100;
+  margin-right: 6px;
+}
+
 .lobby-item.recommended {
   border-color: #8bc49a;
   background: #f7fcf8;
@@ -366,4 +372,46 @@ select {
 .button-danger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.password-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.password-field input {
+  width: 100%;
+}
+
+.password-field__toggle {
+  background: #eef3ff;
+  color: #1f4fd6;
+  white-space: nowrap;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: #3f4a59;
+}
+
+.password-strength {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.password-strength--weak {
+  color: #c62828;
+}
+
+.password-strength--medium {
+  color: #e65100;
+}
+
+.password-strength--strong {
+  color: #1f6d34;
 }

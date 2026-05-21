@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useState } from 'react'
+import { logoutUser } from '../sportlinkApi.js'
 import { clearPersistedUser, loadPersistedUser, persistUser } from '../utils/userStorage.js'
 
 const AuthContext = createContext(null)
@@ -14,10 +15,16 @@ export function AuthProvider({ children }) {
         setUser(nextUser)
       },
       updateUser(nextUser) {
-        persistUser(nextUser)
-        setUser(nextUser)
+        const merged = { ...(user ?? {}), ...nextUser }
+        persistUser(merged)
+        setUser(merged)
       },
-      logout() {
+      async logout() {
+        try {
+          await logoutUser()
+        } catch {
+          // Clear local session even if server logout fails.
+        }
         clearPersistedUser()
         setUser(null)
       },

@@ -2,6 +2,7 @@ package com.licenta.sport_link.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -19,6 +20,8 @@ public record RegisterInitRequest(
         String username,
         @NotBlank(message = "password is required")
         @Size(min = 6, max = 255, message = "password must be between 6 and 255 characters")
-        String password
+        String password,
+        @NotNull(message = "acceptedTerms is required")
+        Boolean acceptedTerms
 ) {
 }

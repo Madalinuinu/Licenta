@@ -37,8 +37,10 @@ export default function HomePage() {
 
   useEffect(() => {
     getSports().then(setAvailableSports).catch(() => {})
-    refreshLobbies(user?.userId)
-  }, [user?.userId])
+    if (user?.accessToken) {
+      refreshLobbies()
+    }
+  }, [user?.accessToken])
 
   useEffect(() => {
     if (!user?.userId) {
@@ -46,16 +48,21 @@ export default function HomePage() {
       return
     }
 
+    if (!user?.accessToken) {
+      setProfile(null)
+      return
+    }
+
     getUserProfile(user.userId)
       .then(setProfile)
-      .catch(() => setProfile(null))
-  }, [user?.userId])
+      .catch((loadError) => setGlobalError(loadError.message))
+  }, [user?.userId, user?.accessToken])
 
-  async function refreshLobbies(userId) {
+  async function refreshLobbies() {
     setIsLoadingLobbies(true)
     setGlobalError('')
     try {
-      const response = await getActiveLobbies(userId)
+      const response = await getActiveLobbies()
       setActiveLobbies(response)
     } catch (error) {
       setGlobalError(error.message)
@@ -68,8 +75,8 @@ export default function HomePage() {
     setCreateLobbyForm((current) => ({ ...current, [field]: value }))
   }
 
-  function clearUser() {
-    logout()
+  async function clearUser() {
+    await logout()
     setProfile(null)
     navigate('/')
   }
@@ -100,7 +107,7 @@ export default function HomePage() {
         dateTime: '',
         maxPlayers: 10,
       })
-      await refreshLobbies(user.userId)
+      await refreshLobbies()
     } catch (error) {
       setGlobalError(error.message)
     }
@@ -117,7 +124,7 @@ export default function HomePage() {
     try {
       await joinLobby(lobbyId, user.userId)
       setSuccessMessage('Ai intrat in lobby.')
-      await refreshLobbies(user.userId)
+      await refreshLobbies()
     } catch (error) {
       setGlobalError(error.message)
     }
@@ -132,9 +139,13 @@ export default function HomePage() {
     setGlobalError('')
     setSuccessMessage('')
     try {
-      await leaveLobby(lobbyId, user.userId)
-      setSuccessMessage('Ai iesit din lobby.')
-      await refreshLobbies(user.userId)
+      const result = await leaveLobby(lobbyId, user.userId)
+      setSuccessMessage(
+        result?.deleted
+          ? 'Lobby inchis — nu au mai ramas participanti.'
+          : 'Ai iesit din lobby.',
+      )
+      await refreshLobbies()
     } catch (error) {
       setGlobalError(error.message)
     }
@@ -217,7 +228,7 @@ export default function HomePage() {
       <section className="card">
         <div className="section-header">
           <h2>Active lobbies</h2>
-          <button type="button" onClick={() => refreshLobbies(user?.userId)} disabled={isLoadingLobbies}>
+          <button type="button" onClick={() => refreshLobbies()} disabled={isLoadingLobbies}>
             {isLoadingLobbies ? 'Refreshing...' : 'Refresh'}
           </button>
         </div>
@@ -225,6 +236,7 @@ export default function HomePage() {
         <ul className="lobby-list">
           {activeLobbies.map((lobby) => {
             const isParticipant = user ? lobby.participantIds.includes(user.userId) : false
+            const isHost = user && lobby.hostId === user.userId
             const isRecommended = lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
 
             return (
@@ -232,6 +244,7 @@ export default function HomePage() {
                 <div>
                   <h3>
                     {lobby.title}
+                    {isHost && <span className="badge badge-host">Host</span>}
                     {isRecommended && <span className="badge">Recomandat</span>}
                   </h3>
                   <p>
@@ -240,6 +253,9 @@ export default function HomePage() {
                   <p>Start: {new Date(lobby.dateTime).toLocaleString('ro-RO')}</p>
                   <p>
                     Participanti: {lobby.participantCount}/{lobby.maxPlayers}
+                  </p>
+                  <p className="hint">
+                    Host: <strong>{lobby.hostUsername ?? '—'}</strong>
                   </p>
                 </div>
                 <div className="lobby-actions">

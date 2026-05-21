@@ -1,17 +1,16 @@
 package com.licenta.sport_link.service;
 
-import com.licenta.sport_link.domain.Lobby;
 import com.licenta.sport_link.domain.UserAccount;
 import com.licenta.sport_link.dto.AuthResponse;
+import com.licenta.sport_link.dto.ChangeEmailConfirmRequest;
+import com.licenta.sport_link.dto.ChangeEmailInitRequest;
 import com.licenta.sport_link.dto.ConfirmPasswordChangeRequest;
 import com.licenta.sport_link.dto.DeleteAccountRequest;
 import com.licenta.sport_link.dto.UpdateUsernameRequest;
 import com.licenta.sport_link.dto.UserProfileResponse;
 import com.licenta.sport_link.repository.EmailVerificationCodeRepository;
-import com.licenta.sport_link.repository.LobbyRepository;
 import com.licenta.sport_link.repository.UserAccountRepository;
 import com.licenta.sport_link.util.UsernameValidator;
-import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,20 +21,20 @@ import org.springframework.web.server.ResponseStatusException;
 public class UserProfileService {
 
     private final UserAccountRepository userAccountRepository;
-    private final LobbyRepository lobbyRepository;
+    private final LobbyService lobbyService;
     private final EmailVerificationCodeRepository verificationCodeRepository;
     private final EmailVerificationService emailVerificationService;
     private final PasswordEncoder passwordEncoder;
 
     public UserProfileService(
             UserAccountRepository userAccountRepository,
-            LobbyRepository lobbyRepository,
+            LobbyService lobbyService,
             EmailVerificationCodeRepository verificationCodeRepository,
             EmailVerificationService emailVerificationService,
             PasswordEncoder passwordEncoder
     ) {
         this.userAccountRepository = userAccountRepository;
-        this.lobbyRepository = lobbyRepository;
+        this.lobbyService = lobbyService;
         this.verificationCodeRepository = verificationCodeRepository;
         this.emailVerificationService = emailVerificationService;
         this.passwordEncoder = passwordEncoder;
@@ -84,6 +83,33 @@ public class UserProfileService {
     }
 
     @Transactional
+    public void initiateEmailChange(Long userId, ChangeEmailInitRequest request) {
+        UserAccount user = getUserOrThrow(userId);
+        String newEmail = normalizeEmail(request.newEmail());
+
+        if (newEmail.equals(user.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New email must be different from current email");
+        }
+
+        if (userAccountRepository.existsByEmail(newEmail)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already in use");
+        }
+
+        emailVerificationService.sendEmailChangeCode(user, newEmail);
+    }
+
+    @Transactional
+    public AuthResponse confirmEmailChange(Long userId, ChangeEmailConfirmRequest request) {
+        UserAccount user = getUserOrThrow(userId);
+        String newEmail = normalizeEmail(request.newEmail());
+        emailVerificationService.verifyEmailChangeCode(user, request.code(), newEmail);
+        user.setEmail(newEmail);
+        user.setEmailVerified(true);
+        UserAccount saved = userAccountRepository.save(user);
+        return AuthResponse.from(saved);
+    }
+
+    @Transactional
     public void deleteAccount(DeleteAccountRequest request) {
         UserAccount user = getUserOrThrow(request.userId());
         String confirmUsername = UsernameValidator.normalize(request.confirmUsername());
@@ -95,14 +121,13 @@ public class UserProfileService {
             );
         }
 
-        List<Lobby> participantLobbies = lobbyRepository.findLobbiesWithParticipant(user.getId());
-        for (Lobby lobby : participantLobbies) {
-            lobby.getParticipants().removeIf(participant -> participant.getId().equals(user.getId()));
-            lobbyRepository.save(lobby);
+        if (!passwordEncoder.matches(request.confirmPassword().trim(), user.getPassword())) {
+            if (!user.getPassword().equals(request.confirmPassword().trim())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password confirmation is incorrect");
+            }
         }
 
-        List<Lobby> createdLobbies = lobbyRepository.findByCreator_Id(user.getId());
-        lobbyRepository.deleteAll(createdLobbies);
+        lobbyService.removeUserFromAllLobbies(user.getId());
 
         verificationCodeRepository.deleteAllForUser(user);
         userAccountRepository.delete(user);
@@ -111,6 +136,10 @@ public class UserProfileService {
     private UserAccount getUserOrThrow(Long userId) {
         return userAccountRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase();
     }
 
     private String capitalizeUsername(String username) {
