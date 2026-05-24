@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import LobbyDetailPanel from '../components/LobbyDetailPanel.jsx'
 import UserProfileCard from '../components/UserProfileCard.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
@@ -11,6 +12,7 @@ import {
   leaveLobby,
 } from '../sportlinkApi.js'
 import { lobbyMatchesPreferences } from '../utils/sportLabels.js'
+import { isSessionExpiredError } from '../utils/tokenUtils.js'
 
 export default function HomePage() {
   const location = useLocation()
@@ -22,8 +24,13 @@ export default function HomePage() {
   const [isLoadingLobbies, setIsLoadingLobbies] = useState(false)
   const [globalError, setGlobalError] = useState('')
   const [successMessage, setSuccessMessage] = useState(location.state?.successMessage ?? '')
+  const [selectedLobbyId, setSelectedLobbyId] = useState(null)
+  const [filters, setFilters] = useState({
+    sport: '',
+    search: '',
+    sort: 'date',
+  })
   const [createLobbyForm, setCreateLobbyForm] = useState({
-    title: '',
     sport: '',
     location: '',
     dateTime: '',
@@ -35,40 +42,53 @@ export default function HomePage() {
     [user],
   )
 
-  useEffect(() => {
-    getSports().then(setAvailableSports).catch(() => {})
-    if (user?.accessToken) {
-      refreshLobbies()
-    }
-  }, [user?.accessToken])
-
-  useEffect(() => {
-    if (!user?.userId) {
-      setProfile(null)
+  const refreshLobbies = useCallback(async () => {
+    if (!user?.accessToken) {
       return
     }
+    setIsLoadingLobbies(true)
+    setGlobalError('')
+    try {
+      const response = await getActiveLobbies({
+        sport: filters.sport,
+        search: filters.search.trim(),
+        sort: filters.sort,
+      })
+      setActiveLobbies(response)
+    } catch (error) {
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
+    } finally {
+      setIsLoadingLobbies(false)
+    }
+  }, [user?.accessToken, filters.sport, filters.search, filters.sort])
 
-    if (!user?.accessToken) {
+  useEffect(() => {
+    getSports().then(setAvailableSports).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    refreshLobbies()
+  }, [refreshLobbies])
+
+  useEffect(() => {
+    if (!user?.userId || !user?.accessToken) {
       setProfile(null)
       return
     }
 
     getUserProfile(user.userId)
       .then(setProfile)
-      .catch((loadError) => setGlobalError(loadError.message))
+      .catch((loadError) => {
+        if (!isSessionExpiredError(loadError.message)) {
+          setGlobalError(loadError.message)
+        }
+      })
   }, [user?.userId, user?.accessToken])
 
-  async function refreshLobbies() {
-    setIsLoadingLobbies(true)
-    setGlobalError('')
-    try {
-      const response = await getActiveLobbies()
-      setActiveLobbies(response)
-    } catch (error) {
-      setGlobalError(error.message)
-    } finally {
-      setIsLoadingLobbies(false)
-    }
+  function updateFilter(field, value) {
+    setFilters((current) => ({ ...current, [field]: value }))
   }
 
   function updateForm(field, value) {
@@ -93,7 +113,6 @@ export default function HomePage() {
     try {
       await createLobby({
         creatorId: user.userId,
-        title: createLobbyForm.title,
         sport: createLobbyForm.sport,
         location: createLobbyForm.location,
         dateTime: formatForBackendDateTime(createLobbyForm.dateTime),
@@ -101,7 +120,6 @@ export default function HomePage() {
       })
       setSuccessMessage('Lobby creat cu succes.')
       setCreateLobbyForm({
-        title: '',
         sport: '',
         location: '',
         dateTime: '',
@@ -109,7 +127,9 @@ export default function HomePage() {
       })
       await refreshLobbies()
     } catch (error) {
-      setGlobalError(error.message)
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
     }
   }
 
@@ -126,7 +146,9 @@ export default function HomePage() {
       setSuccessMessage('Ai intrat in lobby.')
       await refreshLobbies()
     } catch (error) {
-      setGlobalError(error.message)
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
     }
   }
 
@@ -145,10 +167,23 @@ export default function HomePage() {
           ? 'Lobby inchis — nu au mai ramas participanti.'
           : 'Ai iesit din lobby.',
       )
+      if (selectedLobbyId === lobbyId && result?.deleted) {
+        setSelectedLobbyId(null)
+      }
       await refreshLobbies()
     } catch (error) {
-      setGlobalError(error.message)
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
     }
+  }
+
+  function handleDetailChanged(meta) {
+    if (meta?.closed) {
+      setSelectedLobbyId(null)
+      setSuccessMessage('Lobby inchis.')
+    }
+    refreshLobbies()
   }
 
   return (
@@ -175,14 +210,6 @@ export default function HomePage() {
       <section className="card">
         <h2>Create lobby</h2>
         <form onSubmit={handleCreateLobby} className="form form-inline">
-          <input
-            type="text"
-            placeholder="Titlu"
-            value={createLobbyForm.title}
-            onChange={(event) => updateForm('title', event.target.value)}
-            required
-            disabled={!canCreateLobby}
-          />
           <select
             value={createLobbyForm.sport}
             onChange={(event) => updateForm('sport', event.target.value)}
@@ -232,24 +259,47 @@ export default function HomePage() {
             {isLoadingLobbies ? 'Refreshing...' : 'Refresh'}
           </button>
         </div>
-        {activeLobbies.length === 0 && <p>Nu exista lobby-uri active momentan.</p>}
+
+        <div className="lobby-filters form form-inline">
+          <input
+            type="search"
+            placeholder="Cauta locatie"
+            value={filters.search}
+            onChange={(event) => updateFilter('search', event.target.value)}
+          />
+          <select value={filters.sport} onChange={(event) => updateFilter('sport', event.target.value)}>
+            <option value="">Toate sporturile</option>
+            {availableSports.map((sport) => (
+              <option key={sport.code} value={sport.displayName}>
+                {sport.displayName}
+              </option>
+            ))}
+          </select>
+          <select value={filters.sort} onChange={(event) => updateFilter('sort', event.target.value)}>
+            <option value="date">Sortare: data</option>
+            <option value="spots">Sortare: locuri libere</option>
+            <option value="recommended">Sortare: recomandate</option>
+          </select>
+        </div>
+
+        {activeLobbies.length === 0 && !isLoadingLobbies && (
+          <p>Nu exista lobby-uri care sa corespunda filtrelor.</p>
+        )}
         <ul className="lobby-list">
           {activeLobbies.map((lobby) => {
             const isParticipant = user ? lobby.participantIds.includes(user.userId) : false
             const isHost = user && lobby.hostId === user.userId
-            const isRecommended = lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
+            const isRecommended =
+              lobby.recommended ?? lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
 
             return (
               <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
                 <div>
                   <h3>
-                    {lobby.title}
+                    {lobby.sport} — {lobby.location}
                     {isHost && <span className="badge badge-host">Host</span>}
                     {isRecommended && <span className="badge">Recomandat</span>}
                   </h3>
-                  <p>
-                    {lobby.sport} - {lobby.location}
-                  </p>
                   <p>Start: {new Date(lobby.dateTime).toLocaleString('ro-RO')}</p>
                   <p>
                     Participanti: {lobby.participantCount}/{lobby.maxPlayers}
@@ -259,6 +309,9 @@ export default function HomePage() {
                   </p>
                 </div>
                 <div className="lobby-actions">
+                  <button type="button" className="button-secondary" onClick={() => setSelectedLobbyId(lobby.id)}>
+                    Detalii
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleJoin(lobby.id)}
@@ -279,6 +332,15 @@ export default function HomePage() {
           })}
         </ul>
       </section>
+
+      {selectedLobbyId && (
+        <LobbyDetailPanel
+          lobbyId={selectedLobbyId}
+          user={user}
+          onClose={() => setSelectedLobbyId(null)}
+          onChanged={handleDetailChanged}
+        />
+      )}
     </>
   )
 }

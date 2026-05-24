@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import PasswordField from '../components/PasswordField.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { loginUser } from '../sportlinkApi.js'
+import { consumeSessionExpiredFlag } from '../utils/tokenUtils.js'
 import { saveRegistrationDraft } from '../utils/userStorage.js'
 
 export default function AuthPage() {
@@ -13,7 +14,14 @@ export default function AuthPage() {
   const [tab, setTab] = useState(initialTab)
   const [form, setForm] = useState({ username: '', password: '', rememberMe: false })
   const [error, setError] = useState('')
+  const [sessionNotice, setSessionNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (consumeSessionExpiredFlag()) {
+      setSessionNotice('Sesiunea a expirat. Te rugam sa te autentifici din nou.')
+    }
+  }, [])
 
   function updateField(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -85,6 +93,7 @@ export default function AuthPage() {
       {tab === 'login' ? (
         <form onSubmit={handleLogin} className="form">
           <h2>Autentificare</h2>
+          {sessionNotice && <p className="message error">{sessionNotice}</p>}
           {error && <p className="message error">{error}</p>}
           <input
             type="text"

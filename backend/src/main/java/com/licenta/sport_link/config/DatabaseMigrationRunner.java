@@ -25,6 +25,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         migrateUsersTable();
         migrateVerificationCodesTable();
         migrateLobbyHostAndMemberships();
+        migrateLobbyDropTitle();
         log.info("Database schema migration check completed.");
     }
 
@@ -112,6 +113,14 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
                     """);
         } catch (Exception exception) {
             log.debug("lobby host/membership migration: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateLobbyDropTitle() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE lobbies DROP COLUMN IF EXISTS title");
+        } catch (Exception exception) {
+            log.debug("lobby title column drop: {}", exception.getMessage());
         }
     }
 

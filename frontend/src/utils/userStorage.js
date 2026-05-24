@@ -1,3 +1,5 @@
+import { isTokenExpired, markSessionExpired } from './tokenUtils.js'
+
 const USER_KEY = 'sportlink_user'
 const REGISTRATION_KEY = 'sportlink_registration'
 
@@ -8,7 +10,13 @@ export function loadPersistedUser() {
   }
 
   try {
-    return JSON.parse(persisted)
+    const user = JSON.parse(persisted)
+    if (user?.accessToken && isTokenExpired(user.accessToken)) {
+      localStorage.removeItem(USER_KEY)
+      markSessionExpired()
+      return null
+    }
+    return user
   } catch {
     localStorage.removeItem(USER_KEY)
     return null

@@ -1,4 +1,22 @@
-import { loadPersistedUser } from './utils/userStorage.js'
+import { isAuthRelatedForbidden, markSessionExpired } from './utils/tokenUtils.js'
+import { clearPersistedUser, clearRegistrationDraft, loadPersistedUser } from './utils/userStorage.js'
+
+export const AUTH_EXPIRED_EVENT = 'sportlink:auth-expired'
+export const SESSION_EXPIRED_MESSAGE = 'Sesiune expirata. Te rugam sa te autentifici din nou.'
+
+export function notifyAuthExpired() {
+  clearPersistedUser()
+  clearRegistrationDraft()
+  markSessionExpired()
+  window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+}
+
+function handleAuthErrorResponse(response, payload) {
+  if (response.status === 401 || (response.status === 403 && isAuthRelatedForbidden(payload))) {
+    notifyAuthExpired()
+    throw new Error(SESSION_EXPIRED_MESSAGE)
+  }
+}
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 
@@ -31,9 +49,7 @@ async function request(path, options = {}) {
 
   const payload = await parseJsonSafe(response)
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Sesiune expirata. Te rugam sa te autentifici din nou.')
-    }
+    handleAuthErrorResponse(response, payload)
     throw new Error(extractApiError(payload, response.status))
   }
 
@@ -174,8 +190,61 @@ export function deleteAccount(payload) {
   })
 }
 
-export function getActiveLobbies() {
-  return request('/api/lobbies/active')
+export function getActiveLobbies({ sport = '', search = '', sort = 'date' } = {}) {
+  const params = new URLSearchParams()
+  if (sport) {
+    params.set('sport', sport)
+  }
+  if (search) {
+    params.set('search', search)
+  }
+  if (sort) {
+    params.set('sort', sort)
+  }
+  const query = params.toString()
+  return request(`/api/lobbies/active${query ? `?${query}` : ''}`)
+}
+
+export function getLobby(lobbyId) {
+  return request(`/api/lobbies/${lobbyId}`)
+}
+
+export function updateLobby(lobbyId, payload) {
+  return request(`/api/lobbies/${lobbyId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function closeLobby(lobbyId) {
+  return request(`/api/lobbies/${lobbyId}`, { method: 'DELETE' })
+}
+
+export async function kickParticipant(lobbyId, targetUserId) {
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/lobbies/${lobbyId}/kick`, {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify({ targetUserId }),
+    })
+  } catch {
+    throw new Error(
+      'Nu s-a putut contacta serverul. Verifica ca backend-ul ruleaza (port 8080) si reporneste aplicatia.',
+    )
+  }
+
+  if (response.status === 204) {
+    return { deleted: true }
+  }
+
+  const payload = await parseJsonSafe(response)
+  if (!response.ok) {
+    handleAuthErrorResponse(response, payload)
+    throw new Error(extractApiError(payload, response.status))
+  }
+
+  return payload
 }
 
 export function createLobby(payload) {
@@ -212,9 +281,7 @@ export async function leaveLobby(lobbyId, userId) {
 
   const payload = await parseJsonSafe(response)
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Sesiune expirata. Te rugam sa te autentifici din nou.')
-    }
+    handleAuthErrorResponse(response, payload)
     throw new Error(extractApiError(payload, response.status))
   }
 

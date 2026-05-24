@@ -1,11 +1,45 @@
-import { createContext, useContext, useMemo, useState } from 'react'
-import { logoutUser } from '../sportlinkApi.js'
-import { clearPersistedUser, loadPersistedUser, persistUser } from '../utils/userStorage.js'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { AUTH_EXPIRED_EVENT, logoutUser } from '../sportlinkApi.js'
+import { isTokenExpired } from '../utils/tokenUtils.js'
+import {
+  clearPersistedUser,
+  clearRegistrationDraft,
+  loadPersistedUser,
+  persistUser,
+} from '../utils/userStorage.js'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(loadPersistedUser)
+
+  useEffect(() => {
+    function handleAuthExpired() {
+      clearPersistedUser()
+      clearRegistrationDraft()
+      setUser(null)
+    }
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired)
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired)
+  }, [])
+
+  useEffect(() => {
+    if (!user?.accessToken) {
+      return undefined
+    }
+    if (isTokenExpired(user.accessToken)) {
+      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      return undefined
+    }
+
+    const interval = window.setInterval(() => {
+      if (isTokenExpired(user.accessToken)) {
+        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      }
+    }, 30_000)
+
+    return () => window.clearInterval(interval)
+  }, [user?.accessToken])
 
   const value = useMemo(
     () => ({

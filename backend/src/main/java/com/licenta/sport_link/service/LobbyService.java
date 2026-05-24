@@ -6,6 +6,7 @@ import com.licenta.sport_link.domain.Sport;
 import com.licenta.sport_link.domain.UserAccount;
 import com.licenta.sport_link.dto.CreateLobbyRequest;
 import com.licenta.sport_link.dto.LobbyResponse;
+import com.licenta.sport_link.dto.UpdateLobbyRequest;
 import com.licenta.sport_link.repository.LobbyMembershipRepository;
 import com.licenta.sport_link.repository.LobbyRepository;
 import com.licenta.sport_link.repository.UserAccountRepository;
@@ -13,6 +14,7 @@ import com.licenta.sport_link.util.SportMatcher;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
@@ -22,6 +24,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class LobbyService {
+
+    public static final String SORT_DATE = "date";
+    public static final String SORT_SPOTS = "spots";
+    public static final String SORT_RECOMMENDED = "recommended";
 
     private final LobbyRepository lobbyRepository;
     private final LobbyMembershipRepository membershipRepository;
@@ -45,7 +51,6 @@ public class LobbyService {
         LocalDateTime now = LocalDateTime.now();
 
         Lobby lobby = new Lobby();
-        lobby.setTitle(request.title().trim());
         lobby.setSport(request.sport().trim());
         lobby.setLocation(request.location().trim());
         lobby.setDateTime(request.dateTime());
@@ -59,24 +64,82 @@ public class LobbyService {
     }
 
     @Transactional(readOnly = true)
-    public List<LobbyResponse> getActiveLobbies(Long userId) {
-        List<Lobby> lobbies = lobbyRepository.findActiveLobbiesWithParticipants(LocalDateTime.now());
+    public List<LobbyResponse> getActiveLobbies(Long userId, String sport, String search, String sort) {
+        Set<Sport> preferredSports = resolvePreferredSports(userId);
+        String normalizedSort = normalizeSort(sort);
 
-        if (userId == null) {
-            return lobbies.stream().map(LobbyResponse::from).toList();
+        return lobbyRepository.findActiveLobbiesWithParticipants(LocalDateTime.now()).stream()
+                .filter(lobby -> lobby.getParticipantCount() > 0)
+                .filter(lobby -> matchesSportFilter(lobby, sport))
+                .filter(lobby -> matchesSearchFilter(lobby, search))
+                .sorted(buildComparator(normalizedSort, preferredSports))
+                .map(lobby -> LobbyResponse.from(
+                        lobby,
+                        SportMatcher.matchesPreferred(lobby.getSport(), preferredSports)
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public LobbyResponse getLobby(Long lobbyId, Long userId) {
+        Lobby lobby = getLobbyOrThrow(lobbyId);
+        ensureLobbyIsActive(lobby);
+        if (lobby.getParticipantCount() == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lobby not found");
         }
 
-        Set<Sport> preferredSports = userAccountRepository.findById(userId)
-                .map(user -> user.getPreferredSports() != null ? user.getPreferredSports() : Set.<Sport>of())
-                .orElse(Set.of());
+        Set<Sport> preferredSports = resolvePreferredSports(userId);
+        boolean recommended = SportMatcher.matchesPreferred(lobby.getSport(), preferredSports);
+        return LobbyResponse.from(lobby, recommended);
+    }
 
-        return lobbies.stream()
-                .filter(lobby -> lobby.getParticipantCount() > 0)
-                .sorted(Comparator
-                        .comparing((Lobby lobby) -> !SportMatcher.matchesPreferred(lobby.getSport(), preferredSports))
-                        .thenComparing(Lobby::getDateTime))
-                .map(LobbyResponse::from)
-                .toList();
+    @Transactional
+    public LobbyResponse updateLobby(Long lobbyId, Long hostUserId, UpdateLobbyRequest request) {
+        Lobby lobby = getLobbyOrThrow(lobbyId);
+        assertIsHost(lobby, hostUserId);
+        ensureLobbyNotStarted(lobby);
+
+        lobby.setLocation(request.location().trim());
+        lobby.setDateTime(request.dateTime());
+
+        Lobby saved = lobbyRepository.save(lobby);
+        Set<Sport> preferredSports = resolvePreferredSports(hostUserId);
+        return LobbyResponse.from(saved, SportMatcher.matchesPreferred(saved.getSport(), preferredSports));
+    }
+
+    @Transactional
+    public void closeLobby(Long lobbyId, Long hostUserId) {
+        Lobby lobby = getLobbyOrThrow(lobbyId);
+        assertIsHost(lobby, hostUserId);
+        lobbyRepository.delete(lobby);
+    }
+
+    @Transactional
+    public Optional<LobbyResponse> kickParticipant(Long lobbyId, Long hostUserId, Long targetUserId) {
+        if (hostUserId.equals(targetUserId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Host cannot kick themselves");
+        }
+
+        Lobby lobby = getLobbyOrThrow(lobbyId);
+        assertIsHost(lobby, hostUserId);
+        ensureLobbyNotStarted(lobby);
+
+        boolean removed = removeMember(lobby, targetUserId);
+        if (!removed) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User is not in this lobby");
+        }
+
+        if (lobby.getParticipantCount() == 0) {
+            lobbyRepository.delete(lobby);
+            return Optional.empty();
+        }
+
+        Lobby saved = lobbyRepository.save(lobby);
+        Set<Sport> preferredSports = resolvePreferredSports(hostUserId);
+        return Optional.of(LobbyResponse.from(
+                saved,
+                SportMatcher.matchesPreferred(saved.getSport(), preferredSports)
+        ));
     }
 
     @Transactional
@@ -99,7 +162,8 @@ public class LobbyService {
 
         addMember(lobby, user, LocalDateTime.now());
         Lobby saved = lobbyRepository.save(lobby);
-        return LobbyResponse.from(saved);
+        Set<Sport> preferredSports = resolvePreferredSports(userId);
+        return LobbyResponse.from(saved, SportMatcher.matchesPreferred(saved.getSport(), preferredSports));
     }
 
     @Transactional
@@ -127,7 +191,11 @@ public class LobbyService {
         }
 
         Lobby saved = lobbyRepository.save(lobby);
-        return Optional.of(LobbyResponse.from(saved));
+        Set<Sport> preferredSports = resolvePreferredSports(userId);
+        return Optional.of(LobbyResponse.from(
+                saved,
+                SportMatcher.matchesPreferred(saved.getSport(), preferredSports)
+        ));
     }
 
     @Transactional
@@ -138,6 +206,86 @@ public class LobbyService {
                 .toList();
         for (Long lobbyId : lobbyIds) {
             leaveLobby(lobbyId, userId);
+        }
+    }
+
+    private Comparator<Lobby> buildComparator(String sort, Set<Sport> preferredSports) {
+        return switch (sort) {
+            case SORT_SPOTS -> Comparator
+                    .comparing((Lobby lobby) -> lobby.getMaxPlayers() - lobby.getParticipantCount())
+                    .reversed()
+                    .thenComparing(Lobby::getDateTime);
+            case SORT_RECOMMENDED -> Comparator
+                    .comparing((Lobby lobby) -> !SportMatcher.matchesPreferred(lobby.getSport(), preferredSports))
+                    .thenComparing(Lobby::getDateTime);
+            default -> Comparator.comparing(Lobby::getDateTime);
+        };
+    }
+
+    private String normalizeSort(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return SORT_DATE;
+        }
+        return switch (sort.trim().toLowerCase(Locale.ROOT)) {
+            case SORT_SPOTS, SORT_RECOMMENDED -> sort.trim().toLowerCase(Locale.ROOT);
+            default -> SORT_DATE;
+        };
+    }
+
+    private boolean matchesSportFilter(Lobby lobby, String sport) {
+        if (sport == null || sport.isBlank()) {
+            return true;
+        }
+
+        String filter = sport.trim();
+        if (lobby.getSport().equalsIgnoreCase(filter)) {
+            return true;
+        }
+
+        for (Sport candidate : Sport.values()) {
+            if (!candidate.name().equalsIgnoreCase(filter)
+                    && !candidate.getDisplayName().equalsIgnoreCase(filter)) {
+                continue;
+            }
+            return lobby.getSport().equalsIgnoreCase(candidate.getDisplayName())
+                    || lobby.getSport().equalsIgnoreCase(candidate.name());
+        }
+
+        return false;
+    }
+
+    private boolean matchesSearchFilter(Lobby lobby, String search) {
+        if (search == null || search.isBlank()) {
+            return true;
+        }
+        String query = search.trim().toLowerCase(Locale.ROOT);
+        return lobby.getLocation().toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    private Set<Sport> resolvePreferredSports(Long userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        return userAccountRepository.findById(userId)
+                .map(user -> user.getPreferredSports() != null ? user.getPreferredSports() : Set.<Sport>of())
+                .orElse(Set.of());
+    }
+
+    private void assertIsHost(Lobby lobby, Long userId) {
+        if (!lobby.getHost().getId().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the host can perform this action");
+        }
+    }
+
+    private void ensureLobbyNotStarted(Lobby lobby) {
+        if (!lobby.getDateTime().isAfter(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lobby has already started and cannot be modified");
+        }
+    }
+
+    private void ensureLobbyIsActive(Lobby lobby) {
+        if (lobby.getDateTime().isBefore(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lobby is no longer active");
         }
     }
 
@@ -166,14 +314,13 @@ public class LobbyService {
     private void validateCreateLobbyRequest(CreateLobbyRequest request) {
         if (request == null
                 || request.creatorId() == null
-                || isBlank(request.title())
                 || isBlank(request.sport())
                 || isBlank(request.location())
                 || request.dateTime() == null
                 || request.maxPlayers() == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "creatorId, title, sport, location, dateTime and maxPlayers are required"
+                    "creatorId, sport, location, dateTime and maxPlayers are required"
             );
         }
 
@@ -187,9 +334,7 @@ public class LobbyService {
     }
 
     private void ensureLobbyIsJoinable(Lobby lobby) {
-        if (lobby.getDateTime().isBefore(LocalDateTime.now())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lobby is no longer active");
-        }
+        ensureLobbyIsActive(lobby);
     }
 
     private UserAccount getUserOrThrow(Long userId) {

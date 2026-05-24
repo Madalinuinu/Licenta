@@ -109,7 +109,7 @@
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"creatorId\": {{userId}},\n  \"title\": \"Meci amical\",\n  \"sport\": \"Fotbal\",\n  \"location\": \"Bucuresti\",\n  \"dateTime\": \"2026-12-01T18:00:00\",\n  \"maxPlayers\": 10\n}"
+          "raw": "{\n  \"creatorId\": {{userId}},\n  \"sport\": \"Fotbal\",\n  \"location\": \"Bucuresti\",\n  \"dateTime\": \"2026-12-01T18:00:00\",\n  \"maxPlayers\": 10\n}"
         },
         "url": "{{baseUrl}}/api/lobbies"
       },

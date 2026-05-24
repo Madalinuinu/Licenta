@@ -68,10 +68,14 @@
 
 | Endpoint | Descriere |
 |----------|-----------|
-| `GET /api/lobbies/active` | Lobby-uri viitoare **cu participanti** (fara 0/N) |
+| `GET /api/lobbies/active?sport=&search=&sort=` | Lista cu filtre (sport, locatie) si sortare (`date`, `spots`, `recommended`) |
+| `GET /api/lobbies/{id}` | Detaliu lobby + lista participanti |
 | `POST /api/lobbies` | Creare; creator = host + prim participant |
+| `PUT /api/lobbies/{id}` | **Host**: editeaza locatie, data (doar inainte de start) |
+| `DELETE /api/lobbies/{id}` | **Host**: inchide lobby pentru toti |
 | `POST /api/lobbies/{id}/join` | Intra in lobby (ordine `joined_at`) |
-| `POST /api/lobbies/{id}/leave` | Iesi; **204** daca lobby sters (ultimul participant) |
+| `POST /api/lobbies/{id}/leave` | Iesi; **204** daca lobby sters |
+| `POST /api/lobbies/{id}/kick` | **Host**: scoate participant (inainte de start) |
 
 ### Reguli host
 
@@ -79,7 +83,7 @@
 - Daca **hostul** iese → urmatorul host = primul participant ramas (cel mai vechi `joined_at`)
 - Daca **ultimul** participant iese → lobby **sters** din DB
 
-Raspuns lobby include: `hostId`, `hostUsername`, `participantIds` (ordine join).
+Raspuns lobby: `hostId`, `hostUsername`, `participants[]` (userId, username, joinedAt, host), `recommended`.
 
 ## Frontend
 
@@ -87,7 +91,8 @@ Raspuns lobby include: `hostId`, `hostUsername`, `participantIds` (ordine join).
 - Splash la intrare; auth centrat (tabs Login / Inregistrare)
 - Login: username sau email, remember-me, link parola uitata
 - Register: 3 pasi + terms, putere parola, verificare username
-- Home: lobby-uri, badge Host / Recomandat, create/join/leave
+- Home: filtre (sport, cautare, sortare), lobby-uri, panou **Detalii** cu participanti
+- Host: editeaza / inchide lobby, kick participant (din panoul de detalii)
 - Profil: username, email, parola, stergere cont
 - Token JWT in `localStorage` (`sportlink_user.accessToken`)
 

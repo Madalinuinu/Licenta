@@ -11,9 +11,6 @@ public record CreateLobbyRequest(
         @NotNull(message = "creatorId is required")
         @Positive(message = "creatorId must be a positive number")
         Long creatorId,
-        @NotBlank(message = "title is required")
-        @Size(max = 100, message = "title must have at most 100 characters")
-        String title,
         @NotBlank(message = "sport is required")
         @Size(max = 50, message = "sport must have at most 50 characters")
         String sport,

@@ -40,6 +40,7 @@ public class LegacyUserMigration implements ApplicationRunner {
             if (user.getPreferredSports() == null) {
                 user.setPreferredSports(new java.util.HashSet<>());
                 changed = true;
+
             }
 
             if (changed) {

@@ -1,5 +1,6 @@
 package com.licenta.sport_link.config;
 
+import com.licenta.sport_link.security.JsonAuthHandlers;
 import com.licenta.sport_link.security.JwtAuthenticationFilter;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,13 +22,16 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final JsonAuthHandlers jsonAuthHandlers;
     private final String allowedOrigin;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            JsonAuthHandlers jsonAuthHandlers,
             @Value("${app.cors.allowed-origin:http://localhost:5173}") String allowedOrigin
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.jsonAuthHandlers = jsonAuthHandlers;
         this.allowedOrigin = allowedOrigin;
     }
 
@@ -52,6 +56,9 @@ public class SecurityConfig {
                                 "/api/auth/logout"
                         ).permitAll()
                         .anyRequest().authenticated())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(jsonAuthHandlers)
+                        .accessDeniedHandler(jsonAuthHandlers))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

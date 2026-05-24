@@ -11,6 +11,7 @@ import {
   initiatePasswordChange,
   updateUsername,
 } from '../sportlinkApi.js'
+import { isSessionExpiredError } from '../utils/tokenUtils.js'
 import { normalizeUsername, validateUsername } from '../utils/usernameValidation.js'
 
 export default function ProfilePage() {
@@ -45,7 +46,11 @@ export default function ProfilePage() {
     setNewUsername(user.username ?? '')
     getUserProfile(user.userId)
       .then(setProfile)
-      .catch((loadError) => setError(loadError.message))
+      .catch((loadError) => {
+        if (!isSessionExpiredError(loadError.message)) {
+          setError(loadError.message)
+        }
+      })
   }, [user?.userId, user?.username])
 
   const canDelete = user && deleteConfirmUsername === user.username && deleteConfirmPassword.length >= 6
@@ -70,7 +75,9 @@ export default function ProfilePage() {
       updateUser(response)
       setSuccess('Username actualizat cu succes.')
     } catch (saveError) {
-      setError(saveError.message)
+      if (!isSessionExpiredError(saveError.message)) {
+        setError(saveError.message)
+      }
     } finally {
       setIsSavingUsername(false)
     }
@@ -85,7 +92,9 @@ export default function ProfilePage() {
       setPasswordFormVisible(true)
       setSuccess('Cod trimis pe email. Introdu codul si parola noua.')
     } catch (sendError) {
-      setError(sendError.message)
+      if (!isSessionExpiredError(sendError.message)) {
+        setError(sendError.message)
+      }
     } finally {
       setIsPasswordBusy(false)
     }
@@ -124,7 +133,9 @@ export default function ProfilePage() {
       setConfirmNewPassword('')
       setSuccess('Parola a fost schimbata cu succes.')
     } catch (changeError) {
-      setError(changeError.message)
+      if (!isSessionExpiredError(changeError.message)) {
+        setError(changeError.message)
+      }
     } finally {
       setIsPasswordBusy(false)
     }
@@ -139,7 +150,9 @@ export default function ProfilePage() {
       setEmailChangeVisible(true)
       setSuccess(`Cod trimis la ${newEmail.trim()}. Confirma noul email.`)
     } catch (sendError) {
-      setError(sendError.message)
+      if (!isSessionExpiredError(sendError.message)) {
+        setError(sendError.message)
+      }
     } finally {
       setIsEmailBusy(false)
     }
@@ -167,7 +180,9 @@ export default function ProfilePage() {
       setEmailChangeCode('')
       setSuccess('Email actualizat cu succes.')
     } catch (confirmError) {
-      setError(confirmError.message)
+      if (!isSessionExpiredError(confirmError.message)) {
+        setError(confirmError.message)
+      }
     } finally {
       setIsEmailBusy(false)
     }
@@ -190,7 +205,9 @@ export default function ProfilePage() {
       await logout()
       navigate('/', { replace: true })
     } catch (deleteError) {
-      setError(deleteError.message)
+      if (!isSessionExpiredError(deleteError.message)) {
+        setError(deleteError.message)
+      }
     } finally {
       setIsDeleting(false)
     }

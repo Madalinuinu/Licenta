@@ -7,7 +7,6 @@ import java.util.List;
 
 public record LobbyResponse(
         Long id,
-        String title,
         String sport,
         String location,
         LocalDateTime dateTime,
@@ -17,18 +16,28 @@ public record LobbyResponse(
         Long creatorId,
         Long hostId,
         String hostUsername,
-        List<Long> participantIds
+        List<Long> participantIds,
+        List<LobbyParticipantResponse> participants,
+        boolean recommended
 ) {
     public static LobbyResponse from(Lobby lobby) {
-        List<Long> participantIds = lobby.getMemberships()
+        return from(lobby, false);
+    }
+
+    public static LobbyResponse from(Lobby lobby, boolean recommended) {
+        Long hostId = lobby.getHost().getId();
+        List<LobbyParticipantResponse> participants = lobby.getMemberships()
                 .stream()
-                .map(membership -> membership.getUser().getId())
+                .map(membership -> toParticipant(membership, hostId))
+                .toList();
+
+        List<Long> participantIds = participants.stream()
+                .map(LobbyParticipantResponse::userId)
                 .toList();
 
         int participantCount = participantIds.size();
         return new LobbyResponse(
                 lobby.getId(),
-                lobby.getTitle(),
                 lobby.getSport(),
                 lobby.getLocation(),
                 lobby.getDateTime(),
@@ -38,7 +47,18 @@ public record LobbyResponse(
                 lobby.getCreator().getId(),
                 lobby.getHost().getId(),
                 lobby.getHost().getUsername(),
-                participantIds
+                participantIds,
+                participants,
+                recommended
+        );
+    }
+
+    private static LobbyParticipantResponse toParticipant(LobbyMembership membership, Long hostId) {
+        return new LobbyParticipantResponse(
+                membership.getUser().getId(),
+                membership.getUser().getUsername(),
+                membership.getJoinedAt(),
+                membership.getUser().getId().equals(hostId)
         );
     }
 }
