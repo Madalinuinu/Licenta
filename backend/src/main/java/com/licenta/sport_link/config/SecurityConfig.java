@@ -50,6 +50,7 @@ public class SecurityConfig {
                                 "/api/auth/verify-email",
                                 "/api/auth/resend-code",
                                 "/api/auth/login",
+                                "/api/auth/google",
                                 "/api/auth/forgot-password/**",
                                 "/api/auth/username-available",
                                 "/api/auth/onboarding/sports",

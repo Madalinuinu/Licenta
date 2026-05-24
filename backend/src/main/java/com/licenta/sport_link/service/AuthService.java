@@ -6,7 +6,9 @@ import com.licenta.sport_link.dto.AuthRequest;
 import com.licenta.sport_link.dto.AuthResponse;
 import com.licenta.sport_link.dto.ForgotPasswordConfirmRequest;
 import com.licenta.sport_link.dto.ForgotPasswordInitRequest;
+import com.licenta.sport_link.dto.GoogleLoginRequest;
 import com.licenta.sport_link.dto.RegisterInitRequest;
+import com.licenta.sport_link.service.GoogleTokenVerifier.VerifiedGoogleUser;
 import com.licenta.sport_link.dto.ResendCodeRequest;
 import com.licenta.sport_link.dto.SetSportsRequest;
 import com.licenta.sport_link.dto.UsernameAvailableResponse;
@@ -17,10 +19,12 @@ import com.licenta.sport_link.security.JwtService.TokenDetails;
 import com.licenta.sport_link.security.TokenBlacklistService;
 import com.licenta.sport_link.util.UsernameValidator;
 import io.jsonwebtoken.Claims;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,19 +39,23 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TokenBlacklistService tokenBlacklistService;
+    private final GoogleTokenVerifier googleTokenVerifier;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(
             UserAccountRepository userAccountRepository,
             EmailVerificationService emailVerificationService,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            TokenBlacklistService tokenBlacklistService
+            TokenBlacklistService tokenBlacklistService,
+            GoogleTokenVerifier googleTokenVerifier
     ) {
         this.userAccountRepository = userAccountRepository;
         this.emailVerificationService = emailVerificationService;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.googleTokenVerifier = googleTokenVerifier;
     }
 
     @Transactional
@@ -152,6 +160,43 @@ public class AuthService {
         return AuthResponse.from(user, token.token(), token.expiresInSeconds());
     }
 
+    @Transactional
+    public AuthResponse loginWithGoogle(GoogleLoginRequest request) {
+        VerifiedGoogleUser googleUser = googleTokenVerifier.verify(request.idToken().trim());
+
+        Optional<UserAccount> byGoogleId = userAccountRepository.findByGoogleId(googleUser.googleId());
+        UserAccount user;
+
+        if (byGoogleId.isPresent()) {
+            user = byGoogleId.get();
+        } else {
+            Optional<UserAccount> byEmail = userAccountRepository.findByEmail(googleUser.email());
+            if (byEmail.isPresent()) {
+                user = byEmail.get();
+                if (user.getGoogleId() != null && !user.getGoogleId().equals(googleUser.googleId())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "This email is linked to a different Google account"
+                    );
+                }
+                user.setGoogleId(googleUser.googleId());
+                user.setEmailVerified(true);
+            } else {
+                user = createGoogleUser(googleUser);
+            }
+        }
+
+        if (!user.isEmailVerified()) {
+            user.setEmailVerified(true);
+        }
+
+        userAccountRepository.save(user);
+
+        boolean rememberMe = Boolean.TRUE.equals(request.rememberMe());
+        TokenDetails token = jwtService.generateToken(user.getId(), rememberMe);
+        return AuthResponse.from(user, token.token(), token.expiresInSeconds());
+    }
+
     @Transactional(readOnly = true)
     public UsernameAvailableResponse checkUsernameAvailable(String username) {
         String normalized = UsernameValidator.normalize(username);
@@ -219,5 +264,58 @@ public class AuthService {
             return username;
         }
         return Character.toUpperCase(username.charAt(0)) + username.substring(1);
+    }
+
+    private UserAccount createGoogleUser(VerifiedGoogleUser googleUser) {
+        String username = generateUsernameFromEmail(googleUser.email());
+        String displayName = googleUser.name() != null && !googleUser.name().isBlank()
+                ? googleUser.name().trim()
+                : capitalizeUsername(username);
+
+        UserAccount user = new UserAccount();
+        user.setGoogleId(googleUser.googleId());
+        user.setEmail(googleUser.email());
+        user.setUsername(username);
+        user.setName(displayName);
+        user.setPassword(passwordEncoder.encode(UUID.randomUUID() + "-" + UUID.randomUUID()));
+        user.setEmailVerified(true);
+        user.setOnboardingComplete(false);
+        user.setPreferredSports(new LinkedHashSet<>());
+        return userAccountRepository.save(user);
+    }
+
+    private String generateUsernameFromEmail(String email) {
+        String localPart = email.substring(0, email.indexOf('@'));
+        String base = localPart.toLowerCase()
+                .replaceAll("[^a-z0-9_.-]", "")
+                .replaceAll("^[^a-z]+", "");
+
+        if (base.length() < 3) {
+            base = "user" + base;
+        }
+        if (base.length() > 26) {
+            base = base.substring(0, 26);
+        }
+
+        String candidate = base;
+        int attempt = 0;
+        while (attempt < 20) {
+            try {
+                UsernameValidator.validate(candidate);
+            } catch (ResponseStatusException exception) {
+                candidate = "user" + secureRandom.nextInt(9000) + 1000;
+                attempt++;
+                continue;
+            }
+
+            if (!userAccountRepository.existsByUsername(candidate)) {
+                return candidate;
+            }
+
+            candidate = base + secureRandom.nextInt(9000) + 1000;
+            attempt++;
+        }
+
+        return "user" + System.currentTimeMillis() % 1_000_000_000L;
     }
 }

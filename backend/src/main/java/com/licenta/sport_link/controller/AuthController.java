@@ -4,6 +4,7 @@ import com.licenta.sport_link.dto.AuthRequest;
 import com.licenta.sport_link.dto.AuthResponse;
 import com.licenta.sport_link.dto.ForgotPasswordConfirmRequest;
 import com.licenta.sport_link.dto.ForgotPasswordInitRequest;
+import com.licenta.sport_link.dto.GoogleLoginRequest;
 import com.licenta.sport_link.dto.MessageResponse;
 import com.licenta.sport_link.dto.RegisterInitRequest;
 import com.licenta.sport_link.dto.ResendCodeRequest;
@@ -70,6 +71,15 @@ public class AuthController {
     public AuthResponse login(@Valid @RequestBody AuthRequest request, HttpServletRequest httpRequest) {
         authRateLimitService.checkLogin(httpRequest);
         return authService.login(request);
+    }
+
+    @PostMapping("/google")
+    public AuthResponse loginWithGoogle(
+            @Valid @RequestBody GoogleLoginRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        authRateLimitService.checkLogin(httpRequest);
+        return authService.loginWithGoogle(request);
     }
 
     @PostMapping("/logout")

@@ -36,6 +36,9 @@ public class UserAccount {
     @Column(unique = true, length = 255)
     private String email;
 
+    @Column(name = "google_id", unique = true, length = 64)
+    private String googleId;
+
     @Column(nullable = false)
     private boolean emailVerified;
 
@@ -82,6 +85,14 @@ public class UserAccount {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getGoogleId() {
+        return googleId;
+    }
+
+    public void setGoogleId(String googleId) {
+        this.googleId = googleId;
     }
 
     public boolean isEmailVerified() {

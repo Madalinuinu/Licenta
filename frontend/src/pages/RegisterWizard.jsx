@@ -150,5 +150,5 @@ export default function RegisterWizard() {
     )
   }
 
-  return content
+  return <div className="auth-panel auth-panel--register">{content}</div>
 }

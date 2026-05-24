@@ -23,6 +23,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         migrateUsersTable();
+        migrateUsersGoogleId();
         migrateVerificationCodesTable();
         migrateLobbyHostAndMemberships();
         migrateLobbyDropTitle();
@@ -66,6 +67,17 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN onboarding_complete SET NOT NULL");
         } catch (Exception exception) {
             log.debug("onboarding_complete already NOT NULL: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateUsersGoogleId() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id VARCHAR(64)");
+            jdbcTemplate.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_id ON users (google_id) WHERE google_id IS NOT NULL"
+            );
+        } catch (Exception exception) {
+            log.debug("users google_id migration: {}", exception.getMessage());
         }
     }
 

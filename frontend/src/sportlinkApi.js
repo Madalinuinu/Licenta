@@ -118,6 +118,13 @@ export function loginUser(payload) {
   })
 }
 
+export function loginWithGoogle(payload) {
+  return request('/api/auth/google', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export function logoutUser() {
   return request('/api/auth/logout', { method: 'POST' })
 }

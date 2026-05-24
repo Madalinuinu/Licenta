@@ -7,3 +7,6 @@ app.verification.from=sportlink.licenta@gmail.com
 
 # Optional: secret JWT pentru productie (minim 32 caractere)
 # app.jwt.secret=schimba-cu-un-string-lung-si-aleatoriu
+
+# Google Sign-In (Client ID din Google Cloud Console -> Clients)
+# app.google.client-id=your-client-id.apps.googleusercontent.com

@@ -1,27 +1,108 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
-import { loginUser } from '../sportlinkApi.js'
+import { loginUser, loginWithGoogle } from '../sportlinkApi.js'
 import { consumeSessionExpiredFlag } from '../utils/tokenUtils.js'
 import { saveRegistrationDraft } from '../utils/userStorage.js'
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 
 export default function AuthPage() {
   const navigate = useNavigate()
   const { login } = useAuth()
-  const [searchParams] = useSearchParams()
-  const initialTab = searchParams.get('tab') === 'register' ? 'register' : 'login'
-  const [tab, setTab] = useState(initialTab)
   const [form, setForm] = useState({ username: '', password: '', rememberMe: false })
   const [error, setError] = useState('')
   const [sessionNotice, setSessionNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const googleButtonRef = useRef(null)
+  const rememberMeRef = useRef(false)
+
+  useEffect(() => {
+    rememberMeRef.current = form.rememberMe
+  }, [form.rememberMe])
 
   useEffect(() => {
     if (consumeSessionExpiredFlag()) {
       setSessionNotice('Sesiunea a expirat. Te rugam sa te autentifici din nou.')
     }
   }, [])
+
+  const completeAuth = useCallback(async (response) => {
+    if (!response.onboardingComplete) {
+      saveRegistrationDraft({
+        userId: response.userId,
+        email: response.email,
+        username: response.username,
+        emailVerified: response.emailVerified,
+      })
+      navigate('/register?step=sports')
+      return
+    }
+
+    login(response)
+    navigate('/home')
+  }, [login, navigate])
+
+  const handleGoogleCredential = useCallback(async (googleResponse) => {
+    setError('')
+    setIsSubmitting(true)
+
+    try {
+      const response = await loginWithGoogle({
+        idToken: googleResponse.credential,
+        rememberMe: rememberMeRef.current,
+      })
+      await completeAuth(response)
+    } catch (googleError) {
+      setError(googleError.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }, [completeAuth])
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !googleButtonRef.current) {
+      return undefined
+    }
+
+    let intervalId
+
+    function mountGoogleButton() {
+      if (!window.google?.accounts?.id || !googleButtonRef.current) {
+        return false
+      }
+
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredential,
+      })
+
+      googleButtonRef.current.innerHTML = ''
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+        width: Math.min(googleButtonRef.current.offsetWidth || 360, 400),
+      })
+      return true
+    }
+
+    if (!mountGoogleButton()) {
+      intervalId = window.setInterval(() => {
+        if (mountGoogleButton()) {
+          window.clearInterval(intervalId)
+        }
+      }, 200)
+    }
+
+    return () => {
+      if (intervalId) {
+        window.clearInterval(intervalId)
+      }
+    }
+  }, [handleGoogleCredential])
 
   function updateField(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -39,25 +120,11 @@ export default function AuthPage() {
         rememberMe: form.rememberMe,
       })
 
-      if (!response.onboardingComplete) {
-        saveRegistrationDraft({
-          userId: response.userId,
-          email: response.email,
-          username: response.username,
-          emailVerified: response.emailVerified,
-        })
-        navigate('/register?step=sports')
-        return
-      }
-
-      login(response)
-      navigate('/home')
+      await completeAuth(response)
     } catch (loginError) {
       const message = loginError.message.toLowerCase()
       if (message.includes('email not verified')) {
-        setError(
-          `${loginError.message} Poti continua verificarea din pagina de inregistrare.`,
-        )
+        setError(`${loginError.message} Poti continua verificarea din pagina de inregistrare.`)
         return
       }
       setError(loginError.message)
@@ -67,78 +134,69 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="auth-panel">
-      <div className="auth-panel__brand">
-        <h1>SportLink</h1>
-        <p>Gaseste lobby-uri sportive si joaca cu oameni noi.</p>
-      </div>
-
-      <div className="auth-tabs">
-        <button
-          type="button"
-          className={tab === 'login' ? 'auth-tab auth-tab--active' : 'auth-tab'}
-          onClick={() => setTab('login')}
-        >
-          Login
-        </button>
-        <button
-          type="button"
-          className={tab === 'register' ? 'auth-tab auth-tab--active' : 'auth-tab'}
-          onClick={() => setTab('register')}
-        >
-          Inregistrare
+    <div className="auth-panel auth-panel--spotify">
+      <div className="auth-panel__top">
+        <p className="auth-panel__welcome">Welcome back</p>
+        <button type="button" className="auth-signup-link" onClick={() => navigate('/register')}>
+          Sign up
         </button>
       </div>
 
-      {tab === 'login' ? (
-        <form onSubmit={handleLogin} className="form">
-          <h2>Autentificare</h2>
-          {sessionNotice && <p className="message error">{sessionNotice}</p>}
-          {error && <p className="message error">{error}</p>}
-          <input
-            type="text"
-            placeholder="Username sau email"
-            value={form.username}
-            onChange={(event) => updateField('username', event.target.value)}
-            required
-            autoComplete="username"
-          />
-          <PasswordField
-            value={form.password}
-            onChange={(event) => updateField('password', event.target.value)}
-            autoComplete="current-password"
-          />
+      <h2>Log in to SportLink</h2>
+      <p className="hint">Use your account and continue to your lobbies.</p>
+
+      {sessionNotice && <p className="message error">{sessionNotice}</p>}
+      {error && <p className="message error">{error}</p>}
+
+      <form onSubmit={handleLogin} className="form">
+        <input
+          type="text"
+          placeholder="Username or email"
+          value={form.username}
+          onChange={(event) => updateField('username', event.target.value)}
+          required
+          autoComplete="username"
+        />
+        <PasswordField
+          value={form.password}
+          onChange={(event) => updateField('password', event.target.value)}
+          autoComplete="current-password"
+        />
+
+        <div className="auth-row">
           <label className="checkbox-row">
             <input
               type="checkbox"
               checked={form.rememberMe}
               onChange={(event) => updateField('rememberMe', event.target.checked)}
             />
-            Tine-ma minte (7 zile)
+            Remember me
           </label>
-          <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Se autentifica...' : 'Login'}
-          </button>
-          <p className="hint">
-            <Link to="/forgot-password">Ai uitat parola?</Link>
-          </p>
-          {error.toLowerCase().includes('email not verified') && (
-            <p className="hint">
-              <Link to="/register?step=verify">Continua verificarea emailului</Link>
-            </p>
-          )}
-        </form>
-      ) : (
-        <div className="auth-register-intro">
-          <h2>Creeaza cont</h2>
-          <p className="hint">
-            Inregistrarea dureaza 3 pasi: date cont, verificare email si sporturi preferate.
-          </p>
-          <button type="button" className="auth-register-btn" onClick={() => navigate('/register')}>
-            Incepe inregistrarea
-          </button>
+          <Link to="/forgot-password" className="auth-link">
+            Forgot password?
+          </Link>
         </div>
-      )}
+
+        <button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Logging in...' : 'Log in'}
+        </button>
+
+        <p className="auth-divider">or continue with</p>
+
+        {GOOGLE_CLIENT_ID ? (
+          <div ref={googleButtonRef} className="auth-google-host" />
+        ) : (
+          <button type="button" className="auth-social-btn" disabled>
+            Continue with Google (neconfigurat)
+          </button>
+        )}
+
+        {error.toLowerCase().includes('email not verified') && (
+          <p className="hint">
+            <Link to="/register?step=verify">Continue email verification</Link>
+          </p>
+        )}
+      </form>
     </div>
   )
 }
