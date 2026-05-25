@@ -19,11 +19,11 @@ export function validateUsername(value) {
   const username = normalizeUsername(value)
 
   if (!USERNAME_PATTERN.test(username)) {
-    return 'Username: 3-30 caractere, incepe cu litera, doar litere mici, cifre, . _ -'
+    return 'Username must be 3-30 characters, start with a letter, and use only a-z, 0-9, . _ -'
   }
 
   if (RESERVED.has(username)) {
-    return 'Acest username este rezervat.'
+    return 'This username is reserved.'
   }
 
   return ''

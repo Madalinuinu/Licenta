@@ -39,17 +39,17 @@ export default function ForgotPasswordPage() {
     setSuccess('')
 
     if (code.length !== 6) {
-      setError('Codul trebuie sa aiba 6 cifre.')
+      setError('The code must be 6 digits.')
       return
     }
 
     if (newPassword.length < 6) {
-      setError('Parola noua trebuie sa aiba minim 6 caractere.')
+      setError('New password must be at least 6 characters.')
       return
     }
 
     if (newPassword !== confirmPassword) {
-      setError('Parolele nu coincid.')
+      setError('Passwords do not match.')
       return
     }
 
@@ -60,8 +60,8 @@ export default function ForgotPasswordPage() {
         code: code.trim(),
         newPassword,
       })
-      setSuccess('Parola a fost resetata. Te poti autentifica acum.')
-      window.setTimeout(() => navigate('/'), 1500)
+      setSuccess('Password reset. You can sign in now.')
+      window.setTimeout(() => navigate('/signin'), 1500)
     } catch (resetError) {
       setError(resetError.message)
     } finally {
@@ -70,63 +70,80 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="auth-panel">
-      <h2>Resetare parola</h2>
+    <div className="signin-card">
+      <h1 className="signin-card__title">Reset password</h1>
+      <p className="signin-card__intro">Enter your email to receive a reset code.</p>
       {error && <p className="message error">{error}</p>}
       {success && <p className="message success">{success}</p>}
 
       {step === 1 ? (
-        <form onSubmit={handleSendCode} className="form">
-          <p className="hint">Introdu emailul contului. Daca exista, vei primi un cod de resetare.</p>
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Se trimite...' : 'Trimite cod'}
+        <form onSubmit={handleSendCode} className="signin-card__form">
+          <div className="signin-field">
+            <label htmlFor="forgot-email">Email</label>
+            <input
+              id="forgot-email"
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </div>
+          <button type="submit" className="signin-card__submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Sending...' : 'Send code'}
           </button>
         </form>
       ) : (
-        <form onSubmit={handleReset} className="form">
-          <p className="hint">Cod trimis la {email}</p>
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="Cod 6 cifre"
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-            required
-          />
+        <form onSubmit={handleReset} className="signin-card__form">
+          <p className="signin-card__intro signin-card__intro--compact">
+            Enter the 6-digit code sent to <strong>{email}</strong>
+          </p>
+          <div className="signin-field">
+            <label htmlFor="forgot-code">Reset code</label>
+            <input
+              id="forgot-code"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="6-digit code"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+              required
+            />
+          </div>
           <PasswordField
+            variant="signin"
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
-            placeholder="Parola noua"
+            placeholder="New password"
             autoComplete="new-password"
           />
           {newPassword && (
             <p className={`password-strength ${strength.className}`}>
-              Puterea parolei: {strength.label}
+              Password strength: {strength.label}
             </p>
           )}
           <PasswordField
+            variant="signin"
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
-            placeholder="Confirma parola noua"
+            placeholder="Confirm new password"
             autoComplete="new-password"
           />
-          <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Se reseteaza...' : 'Reseteaza parola'}
+          <button type="submit" className="signin-card__submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Resetting...' : 'Reset password'}
           </button>
         </form>
       )}
 
-      <p className="hint">
-        <Link to="/">Inapoi la login</Link>
-      </p>
+      <div className="signin-card__back">
+        <Link to="/signin" className="signin-card__back-link">
+          <span className="signin-card__back-icon" aria-hidden="true">
+            ←
+          </span>
+          Back to Sign in
+        </Link>
+      </div>
     </div>
   )
 }

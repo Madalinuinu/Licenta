@@ -11,10 +11,10 @@ export function getPasswordStrength(password) {
   if (/[^A-Za-z0-9]/.test(password)) score += 1
 
   if (score <= 2) {
-    return { score, label: 'Slaba', className: 'password-strength--weak' }
+    return { score, label: 'Weak', className: 'password-strength--weak' }
   }
   if (score <= 4) {
-    return { score, label: 'Medie', className: 'password-strength--medium' }
+    return { score, label: 'Medium', className: 'password-strength--medium' }
   }
-  return { score, label: 'Puternica', className: 'password-strength--strong' }
+  return { score, label: 'Strong', className: 'password-strength--strong' }
 }

@@ -1,4 +1,5 @@
 ﻿import { useEffect } from 'react'
+const WELCOME_ILLUSTRATION = '/designs/main-page-design.png'
 
 export default function AuthLayout({ children }) {
   useEffect(() => {
@@ -10,15 +11,26 @@ export default function AuthLayout({ children }) {
     <div className="auth-screen">
       <div className="auth-shell">
         <section className="auth-left">
-          <p className="auth-left__eyebrow">SportLink</p>
-          <h1>Find players. Join matches. Stay active.</h1>
-          <p className="auth-left__lead">
-            Organize football, tennis, volleyball and more with people near you.
-          </p>
-          <div className="auth-left__decor" aria-hidden="true" />
+          <div className="auth-left__body">
+            <h1>
+              Find players. Join matches. <span>Stay active.</span>
+            </h1>
+            <p className="auth-left__lead">
+              Organize football, tennis, volleyball and more with people near you.
+            </p>
+          </div>
+          <img
+            src={WELCOME_ILLUSTRATION}
+            alt="SportLink community illustration"
+            className="auth-left__illustration"
+          />
         </section>
+
         <section className="auth-right">
-          <div className="auth-right__content">{children}</div>
+          <div className="auth-right__content">
+            <p className="auth-brand">SportLink</p>
+            {children}
+          </div>
         </section>
       </div>
     </div>

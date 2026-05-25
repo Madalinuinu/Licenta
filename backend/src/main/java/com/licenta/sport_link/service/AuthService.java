@@ -22,6 +22,7 @@ import io.jsonwebtoken.Claims;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -68,10 +69,17 @@ public class AuthService {
         String username = UsernameValidator.normalize(request.username());
         UsernameValidator.validate(username);
 
-        if (userAccountRepository.existsByEmail(email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already in use");
+        Optional<UserAccount> existingByEmail = userAccountRepository.findByEmail(email);
+        if (existingByEmail.isPresent()) {
+            UserAccount existing = existingByEmail.get();
+            if (existing.getGoogleId() == null || existing.isOnboardingComplete()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already in use");
+            }
+            return completePendingGoogleRegistration(existing, username, request.password().trim());
         }
-        if (userAccountRepository.existsByUsername(username)) {
+
+        Optional<UserAccount> existingByUsername = userAccountRepository.findByUsername(username);
+        if (existingByUsername.isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already in use");
         }
 
@@ -182,7 +190,7 @@ public class AuthService {
                 user.setGoogleId(googleUser.googleId());
                 user.setEmailVerified(true);
             } else {
-                user = createGoogleUser(googleUser);
+                return buildGoogleRegistrationResponse(googleUser);
             }
         }
 
@@ -264,6 +272,44 @@ public class AuthService {
             return username;
         }
         return Character.toUpperCase(username.charAt(0)) + username.substring(1);
+    }
+
+    private AuthResponse completePendingGoogleRegistration(
+            UserAccount user,
+            String username,
+            String rawPassword
+    ) {
+        Optional<UserAccount> usernameOwner = userAccountRepository.findByUsername(username);
+        if (usernameOwner.isPresent() && !usernameOwner.get().getId().equals(user.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already in use");
+        }
+
+        user.setUsername(username);
+        user.setName(capitalizeUsername(username));
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        user.setEmailVerified(true);
+
+        UserAccount saved = userAccountRepository.save(user);
+        return AuthResponse.from(saved);
+    }
+
+    private AuthResponse buildGoogleRegistrationResponse(VerifiedGoogleUser googleUser) {
+        String username = generateUsernameFromEmail(googleUser.email());
+        String displayName = googleUser.name() != null && !googleUser.name().isBlank()
+                ? googleUser.name().trim()
+                : capitalizeUsername(username);
+
+        return new AuthResponse(
+                null,
+                displayName,
+                username,
+                googleUser.email(),
+                true,
+                false,
+                List.of(),
+                null,
+                null
+        );
     }
 
     private UserAccount createGoogleUser(VerifiedGoogleUser googleUser) {

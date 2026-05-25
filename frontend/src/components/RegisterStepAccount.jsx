@@ -4,22 +4,48 @@ import { getPasswordStrength } from '../utils/passwordStrength.js'
 import { normalizeUsername, validateUsername } from '../utils/usernameValidation.js'
 import PasswordField from './PasswordField.jsx'
 
-export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
+export default function RegisterStepAccount({
+  onSubmit,
+  isSubmitting,
+  error,
+  initialEmail = '',
+  initialUsername = '',
+  emailReadOnly = false,
+}) {
   const [form, setForm] = useState({
-    email: '',
-    username: '',
+    email: initialEmail,
+    username: initialUsername,
     password: '',
     confirmPassword: '',
-    acceptedTerms: false,
   })
   const [validationError, setValidationError] = useState('')
   const [usernameStatus, setUsernameStatus] = useState({ checking: false, available: null, message: '' })
 
   const strength = getPasswordStrength(form.password)
+  const normalizedInitialUsername = normalizeUsername(initialUsername)
+
+  useEffect(() => {
+    if (initialEmail || initialUsername) {
+      setForm((current) => ({
+        ...current,
+        email: initialEmail || current.email,
+        username: initialUsername || current.username,
+      }))
+    }
+  }, [initialEmail, initialUsername])
 
   useEffect(() => {
     if (!form.username || validateUsername(form.username)) {
       setUsernameStatus({ checking: false, available: null, message: '' })
+      return undefined
+    }
+
+    if (
+      emailReadOnly &&
+      normalizedInitialUsername &&
+      normalizeUsername(form.username) === normalizedInitialUsername
+    ) {
+      setUsernameStatus({ checking: false, available: true, message: '' })
       return undefined
     }
 
@@ -38,7 +64,7 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
     }, 400)
 
     return () => window.clearTimeout(timer)
-  }, [form.username])
+  }, [emailReadOnly, form.username, normalizedInitialUsername])
 
   function updateField(field, value) {
     if (field === 'username') {
@@ -52,13 +78,8 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
     event.preventDefault()
     setValidationError('')
 
-    if (!form.acceptedTerms) {
-      setValidationError('Trebuie sa accepti termenii si conditiile.')
-      return
-    }
-
     if (!isValidEmail(form.email)) {
-      setValidationError('Introdu o adresa de email valida.')
+      setValidationError('Enter a valid email address.')
       return
     }
 
@@ -68,18 +89,23 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
       return
     }
 
-    if (usernameStatus.available === false) {
-      setValidationError(usernameStatus.message || 'Username-ul nu este disponibil.')
+    const ownsPrefilledUsername =
+      emailReadOnly &&
+      normalizedInitialUsername &&
+      normalizeUsername(form.username) === normalizedInitialUsername
+
+    if (usernameStatus.available === false && !ownsPrefilledUsername) {
+      setValidationError(usernameStatus.message || 'This username is not available.')
       return
     }
 
     if (form.password.length < 6) {
-      setValidationError('Parola trebuie sa aiba minim 6 caractere.')
+      setValidationError('Password must be at least 6 characters.')
       return
     }
 
     if (form.password !== form.confirmPassword) {
-      setValidationError('Parolele nu coincid.')
+      setValidationError('Passwords do not match.')
       return
     }
 
@@ -92,24 +118,22 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="form">
-      <h2>Pas 1: Date cont</h2>
-      <p className="hint">Introdu emailul, username-ul si parola.</p>
-      <p className="hint username-rules">
-        Username valid: 3-30 caractere, incepe cu litera, doar a-z, 0-9, . _ -
-      </p>
+    <form onSubmit={handleSubmit} className="signin-card__form">
+      <h2>Step 1: Account details</h2>
+      <p className="hint">Enter your email, username, and password.</p>
       {(validationError || error) && <p className="message error">{validationError || error}</p>}
       <input
         type="email"
         placeholder="Email"
         value={form.email}
         onChange={(event) => updateField('email', event.target.value)}
+        readOnly={emailReadOnly}
         required
         autoComplete="email"
       />
       <input
         type="text"
-        placeholder="Username (ex: madalin_99)"
+        placeholder="Username"
         value={form.username}
         onChange={(event) => updateField('username', event.target.value)}
         required
@@ -128,40 +152,35 @@ export default function RegisterStepAccount({ onSubmit, isSubmitting, error }) {
           }
         >
           {usernameStatus.checking
-            ? 'Se verifica username-ul...'
+            ? 'Checking username...'
             : usernameStatus.available === true
-              ? 'Username disponibil'
+              ? 'Username available'
               : usernameStatus.available === false
-                ? usernameStatus.message || 'Username indisponibil'
+                ? usernameStatus.message || 'Username unavailable'
                 : ''}
         </p>
       )}
       <PasswordField
+        variant="signin"
         value={form.password}
         onChange={(event) => updateField('password', event.target.value)}
+        placeholder="Password"
         autoComplete="new-password"
       />
       {form.password && (
         <p className={`password-strength ${strength.className}`}>
-          Puterea parolei: {strength.label}
+          Password strength: {strength.label}
         </p>
       )}
       <PasswordField
+        variant="signin"
         value={form.confirmPassword}
         onChange={(event) => updateField('confirmPassword', event.target.value)}
-        placeholder="Confirma parola"
+        placeholder="Confirm password"
         autoComplete="new-password"
       />
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          checked={form.acceptedTerms}
-          onChange={(event) => updateField('acceptedTerms', event.target.checked)}
-        />
-        Accept termenii si conditiile SportLink
-      </label>
-      <button type="submit" disabled={isSubmitting || usernameStatus.checking}>
-        {isSubmitting ? 'Se trimite...' : 'Next'}
+      <button type="submit" className="signin-card__submit" disabled={isSubmitting || usernameStatus.checking}>
+        {isSubmitting ? 'Creating account...' : 'Next'}
       </button>
     </form>
   )

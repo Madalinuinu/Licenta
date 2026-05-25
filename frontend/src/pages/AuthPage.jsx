@@ -10,7 +10,7 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 
 export default function AuthPage() {
   const navigate = useNavigate()
-  const { login } = useAuth()
+  const { login, resetSession } = useAuth()
   const [form, setForm] = useState({ username: '', password: '', rememberMe: false })
   const [error, setError] = useState('')
   const [sessionNotice, setSessionNotice] = useState('')
@@ -28,21 +28,34 @@ export default function AuthPage() {
     }
   }, [])
 
-  const completeAuth = useCallback(async (response) => {
-    if (!response.onboardingComplete) {
-      saveRegistrationDraft({
-        userId: response.userId,
-        email: response.email,
-        username: response.username,
-        emailVerified: response.emailVerified,
-      })
-      navigate('/register?step=sports')
-      return
-    }
+  const completeAuth = useCallback(
+    async (response, { fromGoogle = false } = {}) => {
+      if (!response.onboardingComplete) {
+        if (fromGoogle) {
+          resetSession()
+        }
+        saveRegistrationDraft({
+          userId: response.userId ?? undefined,
+          email: response.email ?? '',
+          username: response.username ?? '',
+          emailVerified: response.emailVerified ?? (fromGoogle ? true : false),
+          ...(fromGoogle ? { fromGoogle: true } : {}),
+        })
+        if (fromGoogle) {
+          navigate('/register?step=account', { replace: true })
+        } else if (response.emailVerified) {
+          navigate('/register?step=sports')
+        } else {
+          navigate('/register?step=verify')
+        }
+        return
+      }
 
-    login(response)
-    navigate('/home')
-  }, [login, navigate])
+      login(response)
+      navigate('/home')
+    },
+    [login, navigate, resetSession],
+  )
 
   const handleGoogleCredential = useCallback(async (googleResponse) => {
     setError('')
@@ -53,7 +66,7 @@ export default function AuthPage() {
         idToken: googleResponse.credential,
         rememberMe: rememberMeRef.current,
       })
-      await completeAuth(response)
+      await completeAuth(response, { fromGoogle: true })
     } catch (googleError) {
       setError(googleError.message)
     } finally {
@@ -84,7 +97,7 @@ export default function AuthPage() {
         theme: 'outline',
         size: 'large',
         text: 'continue_with',
-        width: Math.min(googleButtonRef.current.offsetWidth || 360, 400),
+        width: googleButtonRef.current.offsetWidth || 340,
       })
       return true
     }
@@ -134,34 +147,36 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="auth-panel auth-panel--spotify">
-      <div className="auth-panel__top">
-        <p className="auth-panel__welcome">Welcome back</p>
-        <button type="button" className="auth-signup-link" onClick={() => navigate('/register')}>
-          Sign up
-        </button>
-      </div>
-
-      <h2>Log in to SportLink</h2>
-      <p className="hint">Use your account and continue to your lobbies.</p>
+    <div className="auth-panel auth-panel--digital">
+      <h2 className="auth-panel__title">Welcome back!</h2>
+      <p className="auth-panel__subtitle">Please login to your account.</p>
 
       {sessionNotice && <p className="message error">{sessionNotice}</p>}
       {error && <p className="message error">{error}</p>}
 
-      <form onSubmit={handleLogin} className="form">
-        <input
-          type="text"
-          placeholder="Username or email"
-          value={form.username}
-          onChange={(event) => updateField('username', event.target.value)}
-          required
-          autoComplete="username"
-        />
-        <PasswordField
-          value={form.password}
-          onChange={(event) => updateField('password', event.target.value)}
-          autoComplete="current-password"
-        />
+      <form onSubmit={handleLogin} className="form auth-form">
+        <div className="auth-field">
+          <label htmlFor="login-username">Username or email</label>
+          <input
+            id="login-username"
+            type="text"
+            placeholder="username or email"
+            value={form.username}
+            onChange={(event) => updateField('username', event.target.value)}
+            required
+            autoComplete="username"
+          />
+        </div>
+
+        <div className="auth-field">
+          <label htmlFor="login-password">Password</label>
+          <PasswordField
+            id="login-password"
+            value={form.password}
+            onChange={(event) => updateField('password', event.target.value)}
+            autoComplete="current-password"
+          />
+        </div>
 
         <div className="auth-row">
           <label className="checkbox-row">
@@ -177,11 +192,20 @@ export default function AuthPage() {
           </Link>
         </div>
 
-        <button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Logging in...' : 'Log in'}
-        </button>
+        <div className="auth-actions">
+          <button type="submit" className="auth-btn auth-btn--primary" disabled={isSubmitting}>
+            {isSubmitting ? 'Logging in...' : 'Log in'}
+          </button>
+          <button
+            type="button"
+            className="auth-btn auth-btn--outline"
+            onClick={() => navigate('/register')}
+          >
+            Sign up
+          </button>
+        </div>
 
-        <p className="auth-divider">or continue with</p>
+        <p className="auth-divider">Or login with</p>
 
         {GOOGLE_CLIENT_ID ? (
           <div ref={googleButtonRef} className="auth-google-host" />

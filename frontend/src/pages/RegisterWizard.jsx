@@ -21,10 +21,9 @@ export default function RegisterWizard() {
   const navigate = useNavigate()
   const { login } = useAuth()
   const [searchParams] = useSearchParams()
-  const initialStep = searchParams.get('step') === 'sports' ? 3 : searchParams.get('step') === 'verify' ? 2 : 1
-
-  const [step, setStep] = useState(initialStep)
   const [draft, setDraft] = useState(loadRegistrationDraft)
+  const initialStep = resolveRegisterStep(searchParams.get('step'), draft)
+  const [step, setStep] = useState(initialStep)
   const [sports, setSports] = useState([])
   const [selectedSports, setSelectedSports] = useState([])
   const [error, setError] = useState('')
@@ -37,19 +36,33 @@ export default function RegisterWizard() {
       .catch((loadError) => setError(loadError.message))
   }, [])
 
+  useEffect(() => {
+    const latestDraft = loadRegistrationDraft()
+    if (!latestDraft) {
+      return
+    }
+    setDraft(latestDraft)
+    const stepParam = searchParams.get('step')
+    if (stepParam) {
+      setStep(resolveRegisterStep(stepParam, latestDraft))
+    }
+  }, [searchParams])
+
   async function handleRegisterInit(payload) {
     setIsSubmitting(true)
     setError('')
     try {
       const response = await registerInit(payload)
       const nextDraft = {
+        ...draft,
         userId: response.userId,
         email: response.email ?? payload.email,
         username: response.username,
+        emailVerified: response.emailVerified ?? draft?.emailVerified,
       }
       setDraft(nextDraft)
       saveRegistrationDraft(nextDraft)
-      setStep(2)
+      setStep(nextDraft.emailVerified ? 3 : 2)
     } catch (submitError) {
       setError(submitError.message)
     } finally {
@@ -124,7 +137,14 @@ export default function RegisterWizard() {
   let content
   if (step === 1) {
     content = (
-      <RegisterStepAccount onSubmit={handleRegisterInit} isSubmitting={isSubmitting} error={error} />
+      <RegisterStepAccount
+        initialEmail={draft?.email ?? ''}
+        initialUsername={draft?.username ?? ''}
+        emailReadOnly={Boolean(draft?.fromGoogle && draft?.email)}
+        onSubmit={handleRegisterInit}
+        isSubmitting={isSubmitting}
+        error={error}
+      />
     )
   } else if (step === 2) {
     content = (
@@ -150,5 +170,29 @@ export default function RegisterWizard() {
     )
   }
 
-  return <div className="auth-panel auth-panel--register">{content}</div>
+  return (
+    <div className="signin-card signin-card--register">
+      <h1 className="signin-card__title">Join SportLink</h1>
+      <p className="signin-card__intro">
+        Already have an account?{' '}
+        <button type="button" className="signin-card__link" onClick={() => navigate('/signin')}>
+          Sign in
+        </button>
+      </p>
+      {content}
+    </div>
+  )
+}
+
+function resolveRegisterStep(stepParam, draft) {
+  if (stepParam === 'sports') {
+    return 3
+  }
+  if (stepParam === 'verify') {
+    return 2
+  }
+  if (stepParam === 'account' || draft?.fromGoogle) {
+    return 1
+  }
+  return 1
 }

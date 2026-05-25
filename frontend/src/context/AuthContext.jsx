@@ -53,6 +53,10 @@ export function AuthProvider({ children }) {
         persistUser(merged)
         setUser(merged)
       },
+      resetSession() {
+        clearPersistedUser()
+        setUser(null)
+      },
       async logout() {
         try {
           await logoutUser()

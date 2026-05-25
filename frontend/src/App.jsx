@@ -1,44 +1,73 @@
-import { useCallback, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './App.css'
-import AuthLayout from './components/AuthLayout.jsx'
+import SignInLayout from './layouts/SignInLayout.jsx'
+import WelcomeLayout from './layouts/WelcomeLayout.jsx'
 import MainLayout from './components/MainLayout.jsx'
-import SplashScreen from './components/SplashScreen.jsx'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
-import AuthPage from './pages/AuthPage.jsx'
+import { loadRegistrationDraft } from './utils/userStorage.js'
 import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
 import RegisterWizard from './pages/RegisterWizard.jsx'
+import SignInPage from './pages/SignInPage.jsx'
+import AboutPage from './pages/AboutPage.jsx'
+import WelcomePage from './pages/WelcomePage.jsx'
 
 function AppRoutes() {
   const { user } = useAuth()
+  const registrationDraft = loadRegistrationDraft()
   const isLoggedIn = Boolean(user?.onboardingComplete && user?.accessToken)
+  const completingGoogleRegistration = Boolean(registrationDraft?.fromGoogle)
+  const blockRegister = isLoggedIn && !completingGoogleRegistration
 
   return (
     <Routes>
-      <Route path="/login" element={<Navigate to="/" replace />} />
+      <Route path="/login" element={<Navigate to="/signin" replace />} />
+      <Route
+        path="/signin"
+        element={
+          isLoggedIn ? (
+            <Navigate to="/home" replace />
+          ) : (
+            <SignInLayout>
+              <SignInPage />
+            </SignInLayout>
+          )
+        }
+      />
       <Route
         path="/forgot-password"
         element={
           isLoggedIn ? (
             <Navigate to="/home" replace />
           ) : (
-            <AuthLayout>
+            <SignInLayout>
               <ForgotPasswordPage />
-            </AuthLayout>
+            </SignInLayout>
           )
         }
       />
       <Route
         path="/register"
         element={
+          blockRegister ? (
+            <Navigate to="/home" replace />
+          ) : (
+            <SignInLayout>
+              <RegisterWizard />
+            </SignInLayout>
+          )
+        }
+      />
+      <Route
+        path="/about"
+        element={
           isLoggedIn ? (
             <Navigate to="/home" replace />
           ) : (
-            <AuthLayout>
-              <RegisterWizard />
-            </AuthLayout>
+            <WelcomeLayout>
+              <AboutPage />
+            </WelcomeLayout>
           )
         }
       />
@@ -48,9 +77,9 @@ function AppRoutes() {
           isLoggedIn ? (
             <Navigate to="/home" replace />
           ) : (
-            <AuthLayout>
-              <AuthPage />
-            </AuthLayout>
+            <WelcomeLayout>
+              <WelcomePage />
+            </WelcomeLayout>
           )
         }
       />
@@ -83,13 +112,6 @@ function AppRoutes() {
 }
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true)
-  const finishSplash = useCallback(() => setShowSplash(false), [])
-
-  if (showSplash) {
-    return <SplashScreen onFinish={finishSplash} />
-  }
-
   return (
     <AuthProvider>
       <BrowserRouter>
