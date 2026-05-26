@@ -9,8 +9,23 @@ const SPORT_LABELS = {
   CYCLING: 'Ciclism',
 }
 
+const SPORT_LABELS_EN = {
+  FOOTBALL: 'Football',
+  BASKETBALL: 'Basketball',
+  TENNIS: 'Tennis',
+  VOLLEYBALL: 'Volleyball',
+  PADEL: 'Padel',
+  RUNNING: 'Running',
+  SWIMMING: 'Swimming',
+  CYCLING: 'Cycling',
+}
+
 export function formatSportCode(code) {
   return SPORT_LABELS[code] ?? code
+}
+
+export function formatSportCodeEn(code) {
+  return SPORT_LABELS_EN[code] ?? SPORT_LABELS[code] ?? code
 }
 
 export function lobbyMatchesPreferences(lobbySport, preferredSports = []) {

@@ -8,6 +8,15 @@ import {
   updateLobby,
 } from '../sportlinkApi.js'
 
+import {
+  acceptFriendRequest,
+  declineFriendRequest,
+  getPendingRelationship,
+  sendFriendRequest,
+  subscribeSocialUpdates,
+} from '../utils/friendRequestsStorage.js'
+import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+
 export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) {
   const [lobby, setLobby] = useState(null)
   const [error, setError] = useState('')
@@ -17,6 +26,9 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   const [isEditing, setIsEditing] = useState(false)
   const [editForm, setEditForm] = useState({ location: '', dateTime: '' })
 
+  // Re-render when local friend-request state changes.
+  const [, setSocialTick] = useState(0)
+
   const isHost = user && lobby && lobby.hostId === user.userId
   const isParticipant = user && lobby && lobby.participantIds.includes(user.userId)
   const hasStarted = lobby ? new Date(lobby.dateTime) <= new Date() : false
@@ -25,12 +37,17 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
     loadLobby()
   }, [lobbyId])
 
+  useEffect(() => {
+    return subscribeSocialUpdates(() => setSocialTick((t) => t + 1))
+  }, [])
+
   async function loadLobby() {
     setIsLoading(true)
     setError('')
     try {
       const data = await getLobby(lobbyId)
       setLobby(data)
+      rememberKnownUsers((data.participants ?? []).map((p) => ({ id: p.userId, username: p.username })))
       setEditForm({
         location: data.location,
         dateTime: toDateTimeLocalValue(data.dateTime),
@@ -201,27 +218,95 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
         <section className="lobby-participants-section">
           <h3>Participanti ({lobby.participants?.length ?? 0})</h3>
           <ul className="lobby-participants-list">
-            {(lobby.participants ?? []).map((participant) => (
-              <li key={participant.userId} className="lobby-participant-row">
-                <div>
-                  <strong>@{participant.username}</strong>
-                  {participant.host && <span className="badge badge-host">Host</span>}
-                  <p className="hint">
-                    Intrat: {new Date(participant.joinedAt).toLocaleString('ro-RO')}
-                  </p>
-                </div>
-                {isHost && !participant.host && !hasStarted && (
-                  <button
-                    type="button"
-                    className="button-danger button-small"
-                    disabled={isBusy}
-                    onClick={() => handleKick(participant.userId, participant.username)}
-                  >
-                    Kick
-                  </button>
-                )}
-              </li>
-            ))}
+            {getSortedParticipants(lobby.participants ?? [], user?.userId).map((participant) => {
+              const youId = user?.userId
+              const isYou = Boolean(youId && participant.userId === youId)
+
+              const relation = user
+                ? getPendingRelationship({ currentUserId: user.userId, otherUserId: participant.userId })
+                : { isFriend: false, incomingPending: false, outgoingPending: false }
+
+              const canShowFriendActions = Boolean(user && participant.userId !== user.userId)
+
+              return (
+                <li key={participant.userId} className="lobby-participant-row">
+                  <div>
+                    <strong>@{participant.username}</strong>
+                    {isYou && <span className="badge badge-you">You</span>}
+                    {!isYou && participant.host && <span className="badge badge-host">Host</span>}
+                    <p className="hint">
+                      Intrat: {new Date(participant.joinedAt).toLocaleString('ro-RO')}
+                    </p>
+                  </div>
+
+                  <div className="lobby-participant-actions">
+                    {isHost && !participant.host && !hasStarted && (
+                      <button
+                        type="button"
+                        className="button-danger button-small"
+                        disabled={isBusy}
+                        onClick={() => handleKick(participant.userId, participant.username)}
+                      >
+                        Kick
+                      </button>
+                    )}
+
+                    {canShowFriendActions && relation.incomingPending && (
+                      <div className="friend-request-accept">
+                        <button
+                          type="button"
+                          className="button-secondary button-small"
+                          disabled={isBusy}
+                          onClick={() =>
+                            acceptFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                          }
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="button-danger button-small"
+                          disabled={isBusy}
+                          onClick={() =>
+                            declineFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                          }
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    )}
+
+                    {canShowFriendActions && relation.outgoingPending && (
+                      <span className="badge badge-muted">Requested</span>
+                    )}
+
+                    {canShowFriendActions && relation.isFriend && <span className="badge">Friend</span>}
+
+                    {canShowFriendActions &&
+                      !relation.isFriend &&
+                      !relation.incomingPending &&
+                      !relation.outgoingPending && (
+                        <button
+                          type="button"
+                          className="friend-request-btn"
+                          disabled={isBusy}
+                          aria-label={`Send friend request to ${participant.username}`}
+                          onClick={() => {
+                            sendFriendRequest({
+                              senderId: user.userId,
+                              senderUsername: user.username,
+                              receiverId: participant.userId,
+                              receiverUsername: participant.username,
+                            })
+                          }}
+                        >
+                          <EnvelopeIcon />
+                        </button>
+                      )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </section>
 
@@ -302,4 +387,39 @@ function formatForBackendDateTime(dateTimeValue) {
     return ''
   }
   return dateTimeValue.length === 16 ? `${dateTimeValue}:00` : dateTimeValue
+}
+
+function getSortedParticipants(participants, currentUserId) {
+  if (!Array.isArray(participants) || participants.length === 0 || !currentUserId) {
+    return participants
+  }
+
+  const you = participants.filter((p) => p.userId === currentUserId)
+  const host = participants.filter((p) => p.host && p.userId !== currentUserId)
+  const others = participants
+    .filter((p) => p.userId !== currentUserId && !p.host)
+    .sort((a, b) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+
+  // Requirement: you first, then host, then other participants.
+  return [...you, ...host, ...others]
+}
+
+function EnvelopeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 7.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M4.5 8l7 5 7-5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
 }

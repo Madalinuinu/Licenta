@@ -7,6 +7,7 @@ import {
   loadPersistedUser,
   persistUser,
 } from '../utils/userStorage.js'
+import { heartbeatUser, markUserOffline, markUserOnline } from '../utils/presenceStorage.js'
 
 const AuthContext = createContext(null)
 
@@ -15,6 +16,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     function handleAuthExpired() {
+      const current = loadPersistedUser()
+      markUserOffline(current?.userId)
       clearPersistedUser()
       clearRegistrationDraft()
       setUser(null)
@@ -27,6 +30,7 @@ export function AuthProvider({ children }) {
     if (!user?.accessToken) {
       return undefined
     }
+    markUserOnline(user.userId)
     if (isTokenExpired(user.accessToken)) {
       window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
       return undefined
@@ -35,6 +39,8 @@ export function AuthProvider({ children }) {
     const interval = window.setInterval(() => {
       if (isTokenExpired(user.accessToken)) {
         window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      } else {
+        heartbeatUser(user.userId)
       }
     }, 30_000)
 
@@ -46,14 +52,20 @@ export function AuthProvider({ children }) {
       user,
       login(nextUser) {
         persistUser(nextUser)
+        markUserOnline(nextUser?.userId)
         setUser(nextUser)
       },
       updateUser(nextUser) {
         const merged = { ...(user ?? {}), ...nextUser }
         persistUser(merged)
+        if (user?.userId && user.userId !== merged?.userId) {
+          markUserOffline(user.userId)
+        }
+        markUserOnline(merged?.userId)
         setUser(merged)
       },
       resetSession() {
+        markUserOffline(user?.userId)
         clearPersistedUser()
         setUser(null)
       },
@@ -63,6 +75,7 @@ export function AuthProvider({ children }) {
         } catch {
           // Clear local session even if server logout fails.
         }
+        markUserOffline(user?.userId)
         clearPersistedUser()
         setUser(null)
       },

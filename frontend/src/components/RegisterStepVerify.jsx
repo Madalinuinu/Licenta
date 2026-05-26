@@ -31,22 +31,22 @@ export default function RegisterStepVerify({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="form">
-      <h2>Pas 2: Verificare email</h2>
-      <p className="hint">Am trimis un cod de 6 cifre la {email}.</p>
+    <form onSubmit={handleSubmit} className="signin-card__form">
+      <h2>Step 2: Email verification</h2>
+      <p className="hint">We sent a 6-digit code to {email}.</p>
       {error && <p className="message error">{error}</p>}
       <input
         type="text"
         inputMode="numeric"
         pattern="[0-9]{6}"
         maxLength={6}
-        placeholder="Cod 6 cifre"
+        placeholder="6-digit code"
         value={code}
         onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
         required
       />
-      <button type="submit" disabled={isSubmitting || code.length !== 6}>
-        {isSubmitting ? 'Se verifica...' : 'Verifica contul'}
+      <button type="submit" className="signin-card__submit" disabled={isSubmitting || code.length !== 6}>
+        {isSubmitting ? 'Verifying...' : 'Verify account'}
       </button>
       <button
         type="button"
@@ -54,7 +54,7 @@ export default function RegisterStepVerify({
         onClick={handleResend}
         disabled={isResending || cooldown > 0}
       >
-        {cooldown > 0 ? `Retrimite cod (${cooldown}s)` : 'Retrimite cod'}
+        {cooldown > 0 ? `Resend code (${cooldown}s)` : 'Resend code'}
       </button>
     </form>
   )

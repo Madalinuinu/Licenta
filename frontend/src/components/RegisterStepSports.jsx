@@ -1,3 +1,19 @@
+import { formatSportCodeEn } from '../utils/sportLabels.js'
+
+function SportCheckIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path
+        d="M2 6l2.5 2.5L10 3"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export default function RegisterStepSports({
   sports,
   selectedSports,
@@ -12,28 +28,37 @@ export default function RegisterStepSports({
         event.preventDefault()
         onSubmit()
       }}
-      className="form"
+      className="signin-card__form register-sports-form"
     >
-      <h2>Pas 3: Sporturi preferate</h2>
-      <p className="hint">Alege minim un sport. Lobby-urile recomandate vor aparea primele.</p>
+      <h2>Step 3: Favorite sports</h2>
+      <p className="hint">Choose at least one sport. Recommended lobbies will appear first.</p>
       {error && <p className="message error">{error}</p>}
-      <div className="sport-grid">
+
+      <div className="register-sport-grid" role="group" aria-label="Favorite sports">
         {sports.map((sport) => {
           const isSelected = selectedSports.includes(sport.code)
+          const label = formatSportCodeEn(sport.code) || sport.displayName
+
           return (
-            <label key={sport.code} className={`sport-option ${isSelected ? 'selected' : ''}`}>
-              <input
-                type="checkbox"
-                checked={isSelected}
-                onChange={() => onToggleSport(sport.code)}
-              />
-              <span>{sport.displayName}</span>
-            </label>
+            <button
+              key={sport.code}
+              type="button"
+              role="checkbox"
+              aria-checked={isSelected}
+              className={`register-sport-card ${isSelected ? 'is-selected' : ''}`}
+              onClick={() => onToggleSport(sport.code)}
+            >
+              <span className="register-sport-card__label">{label}</span>
+              <span className="register-sport-card__check" aria-hidden="true">
+                {isSelected && <SportCheckIcon />}
+              </span>
+            </button>
           )
         })}
       </div>
-      <button type="submit" disabled={isSubmitting || selectedSports.length === 0}>
-        {isSubmitting ? 'Se salveaza...' : 'Finalizeaza contul'}
+
+      <button type="submit" className="signin-card__submit" disabled={isSubmitting || selectedSports.length === 0}>
+        {isSubmitting ? 'Saving...' : 'Complete registration'}
       </button>
     </form>
   )

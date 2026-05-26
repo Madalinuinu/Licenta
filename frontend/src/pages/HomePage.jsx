@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import DashboardSidebar from '../components/dashboard/DashboardSidebar.jsx'
+import DashboardSocialPanel from '../components/dashboard/DashboardSocialPanel.jsx'
+import CommunitiesPanel from '../components/dashboard/CommunitiesPanel.jsx'
+import DiscoverSportsPanel from '../components/dashboard/DiscoverSportsPanel.jsx'
+import FriendsPanel from '../components/dashboard/FriendsPanel.jsx'
+import LobbiesPanel from '../components/dashboard/LobbiesPanel.jsx'
+import ProfilePanel from '../components/dashboard/ProfilePanel.jsx'
 import LobbyDetailPanel from '../components/LobbyDetailPanel.jsx'
-import UserProfileCard from '../components/UserProfileCard.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
   createLobby,
@@ -11,13 +17,22 @@ import {
   joinLobby,
   leaveLobby,
 } from '../sportlinkApi.js'
-import { lobbyMatchesPreferences } from '../utils/sportLabels.js'
 import { isSessionExpiredError } from '../utils/tokenUtils.js'
+import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+
+const VALID_SECTIONS = new Set(['lobbies', 'discover-sports', 'communities', 'profile', 'friends'])
 
 export default function HomePage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user, logout } = useAuth()
+
+  const [activeSection, setActiveSection] = useState(() => {
+    const section = searchParams.get('section')
+    return VALID_SECTIONS.has(section) ? section : 'lobbies'
+  })
+
   const [profile, setProfile] = useState(null)
   const [activeLobbies, setActiveLobbies] = useState([])
   const [availableSports, setAvailableSports] = useState([])
@@ -25,6 +40,8 @@ export default function HomePage() {
   const [globalError, setGlobalError] = useState('')
   const [successMessage, setSuccessMessage] = useState(location.state?.successMessage ?? '')
   const [selectedLobbyId, setSelectedLobbyId] = useState(null)
+  const [chatLobbyId, setChatLobbyId] = useState(null)
+  const [isSocialCollapsed, setIsSocialCollapsed] = useState(false)
   const [filters, setFilters] = useState({
     sport: '',
     search: '',
@@ -37,10 +54,16 @@ export default function HomePage() {
     maxPlayers: 10,
   })
 
-  const canCreateLobby = useMemo(
-    () => Boolean(user?.onboardingComplete),
-    [user],
-  )
+  const canCreateLobby = useMemo(() => Boolean(user?.onboardingComplete), [user])
+
+  const myLobbies = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return activeLobbies.filter(
+      (lobby) => lobby.hostId === user.userId || lobby.participantIds?.includes(user.userId),
+    )
+  }, [activeLobbies, user?.userId])
 
   const refreshLobbies = useCallback(async () => {
     if (!user?.accessToken) {
@@ -73,6 +96,15 @@ export default function HomePage() {
   }, [refreshLobbies])
 
   useEffect(() => {
+    rememberKnownUsers(
+      (activeLobbies ?? []).map((lobby) => ({
+        id: lobby.hostId,
+        username: lobby.hostUsername,
+      })),
+    )
+  }, [activeLobbies])
+
+  useEffect(() => {
     if (!user?.userId || !user?.accessToken) {
       setProfile(null)
       return
@@ -87,12 +119,32 @@ export default function HomePage() {
       })
   }, [user?.userId, user?.accessToken])
 
+  useEffect(() => {
+    const section = searchParams.get('section')
+    if (VALID_SECTIONS.has(section) && section !== activeSection) {
+      setActiveSection(section)
+    }
+  }, [searchParams, activeSection])
+
+  function handleSelectSection(section) {
+    setActiveSection(section)
+    if (section === 'lobbies') {
+      setSearchParams({})
+    } else {
+      setSearchParams({ section })
+    }
+  }
+
   function updateFilter(field, value) {
     setFilters((current) => ({ ...current, [field]: value }))
   }
 
   function updateForm(field, value) {
     setCreateLobbyForm((current) => ({ ...current, [field]: value }))
+  }
+
+  function handleOpenChat(lobbyId) {
+    setChatLobbyId((current) => (current === lobbyId ? null : lobbyId))
   }
 
   async function clearUser() {
@@ -104,7 +156,7 @@ export default function HomePage() {
   async function handleCreateLobby(event) {
     event.preventDefault()
     if (!user) {
-      setGlobalError('Trebuie sa fii autentificat ca sa creezi un lobby.')
+      setGlobalError('You must be signed in to create a lobby.')
       return
     }
 
@@ -118,7 +170,7 @@ export default function HomePage() {
         dateTime: formatForBackendDateTime(createLobbyForm.dateTime),
         maxPlayers: Number(createLobbyForm.maxPlayers),
       })
-      setSuccessMessage('Lobby creat cu succes.')
+      setSuccessMessage('Lobby created successfully.')
       setCreateLobbyForm({
         sport: '',
         location: '',
@@ -135,7 +187,7 @@ export default function HomePage() {
 
   async function handleJoin(lobbyId) {
     if (!user) {
-      setGlobalError('Trebuie sa fii autentificat ca sa intri intr-un lobby.')
+      setGlobalError('You must be signed in to join a lobby.')
       return
     }
 
@@ -143,7 +195,7 @@ export default function HomePage() {
     setSuccessMessage('')
     try {
       await joinLobby(lobbyId, user.userId)
-      setSuccessMessage('Ai intrat in lobby.')
+      setSuccessMessage('You joined the lobby.')
       await refreshLobbies()
     } catch (error) {
       if (!isSessionExpiredError(error.message)) {
@@ -154,7 +206,7 @@ export default function HomePage() {
 
   async function handleLeave(lobbyId) {
     if (!user) {
-      setGlobalError('Trebuie sa fii autentificat ca sa iesi dintr-un lobby.')
+      setGlobalError('You must be signed in to leave a lobby.')
       return
     }
 
@@ -163,9 +215,7 @@ export default function HomePage() {
     try {
       const result = await leaveLobby(lobbyId, user.userId)
       setSuccessMessage(
-        result?.deleted
-          ? 'Lobby inchis — nu au mai ramas participanti.'
-          : 'Ai iesit din lobby.',
+        result?.deleted ? 'Lobby closed — no participants remaining.' : 'You left the lobby.',
       )
       if (selectedLobbyId === lobbyId && result?.deleted) {
         setSelectedLobbyId(null)
@@ -181,157 +231,66 @@ export default function HomePage() {
   function handleDetailChanged(meta) {
     if (meta?.closed) {
       setSelectedLobbyId(null)
-      setSuccessMessage('Lobby inchis.')
+      setSuccessMessage('Lobby closed.')
     }
     refreshLobbies()
   }
 
+  let mainContent
+  if (activeSection === 'profile') {
+    mainContent = <ProfilePanel />
+  } else if (activeSection === 'discover-sports') {
+    mainContent = <DiscoverSportsPanel />
+  } else if (activeSection === 'communities') {
+    mainContent = <CommunitiesPanel />
+  } else if (activeSection === 'friends') {
+    mainContent = <FriendsPanel user={user} profile={profile} activeLobbies={activeLobbies} />
+  } else {
+    mainContent = (
+      <LobbiesPanel
+        user={user}
+        canCreateLobby={canCreateLobby}
+        availableSports={availableSports}
+        createLobbyForm={createLobbyForm}
+        onUpdateForm={updateForm}
+        onCreateLobby={handleCreateLobby}
+        filters={filters}
+        onUpdateFilter={updateFilter}
+        activeLobbies={activeLobbies}
+        isLoadingLobbies={isLoadingLobbies}
+        onRefresh={refreshLobbies}
+        onJoin={handleJoin}
+        onLeave={handleLeave}
+        onOpenChat={handleOpenChat}
+      />
+    )
+  }
+
   return (
-    <>
-      {globalError && <p className="message error">{globalError}</p>}
-      {successMessage && <p className="message success">{successMessage}</p>}
+    <div className={`dashboard ${isSocialCollapsed ? 'dashboard--social-collapsed' : ''}`}>
+      <DashboardSidebar
+        activeSection={activeSection}
+        onSelect={handleSelectSection}
+        onLogout={clearUser}
+      />
 
-      <section className="grid">
-        <div className="card">
-          <h2>User curent</h2>
-          {user ? (
-            <UserProfileCard user={user} profile={profile} onLogout={clearUser} />
-          ) : (
-            <div>
-              <p>Niciun user autentificat.</p>
-              <p className="hint">
-                <Link to="/login">Login</Link> sau <Link to="/register">creeaza cont</Link>
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
+      <div className="dashboard__main">
+        {globalError && <p className="message error dashboard__alert">{globalError}</p>}
+        {successMessage && <p className="message success dashboard__alert">{successMessage}</p>}
+        {mainContent}
+      </div>
 
-      <section className="card">
-        <h2>Create lobby</h2>
-        <form onSubmit={handleCreateLobby} className="form form-inline">
-          <select
-            value={createLobbyForm.sport}
-            onChange={(event) => updateForm('sport', event.target.value)}
-            required
-            disabled={!canCreateLobby}
-          >
-            <option value="">Sport</option>
-            {availableSports.map((sport) => (
-              <option key={sport.code} value={sport.displayName}>
-                {sport.displayName}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            placeholder="Locatie"
-            value={createLobbyForm.location}
-            onChange={(event) => updateForm('location', event.target.value)}
-            required
-            disabled={!canCreateLobby}
-          />
-          <input
-            type="datetime-local"
-            value={createLobbyForm.dateTime}
-            onChange={(event) => updateForm('dateTime', event.target.value)}
-            required
-            disabled={!canCreateLobby}
-          />
-          <input
-            type="number"
-            min="1"
-            value={createLobbyForm.maxPlayers}
-            onChange={(event) => updateForm('maxPlayers', event.target.value)}
-            required
-            disabled={!canCreateLobby}
-          />
-          <button type="submit" disabled={!canCreateLobby}>
-            Create
-          </button>
-        </form>
-      </section>
-
-      <section className="card">
-        <div className="section-header">
-          <h2>Active lobbies</h2>
-          <button type="button" onClick={() => refreshLobbies()} disabled={isLoadingLobbies}>
-            {isLoadingLobbies ? 'Refreshing...' : 'Refresh'}
-          </button>
-        </div>
-
-        <div className="lobby-filters form form-inline">
-          <input
-            type="search"
-            placeholder="Cauta locatie"
-            value={filters.search}
-            onChange={(event) => updateFilter('search', event.target.value)}
-          />
-          <select value={filters.sport} onChange={(event) => updateFilter('sport', event.target.value)}>
-            <option value="">Toate sporturile</option>
-            {availableSports.map((sport) => (
-              <option key={sport.code} value={sport.displayName}>
-                {sport.displayName}
-              </option>
-            ))}
-          </select>
-          <select value={filters.sort} onChange={(event) => updateFilter('sort', event.target.value)}>
-            <option value="date">Sortare: data</option>
-            <option value="spots">Sortare: locuri libere</option>
-            <option value="recommended">Sortare: recomandate</option>
-          </select>
-        </div>
-
-        {activeLobbies.length === 0 && !isLoadingLobbies && (
-          <p>Nu exista lobby-uri care sa corespunda filtrelor.</p>
-        )}
-        <ul className="lobby-list">
-          {activeLobbies.map((lobby) => {
-            const isParticipant = user ? lobby.participantIds.includes(user.userId) : false
-            const isHost = user && lobby.hostId === user.userId
-            const isRecommended =
-              lobby.recommended ?? lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
-
-            return (
-              <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
-                <div>
-                  <h3>
-                    {lobby.sport} — {lobby.location}
-                    {isHost && <span className="badge badge-host">Host</span>}
-                    {isRecommended && <span className="badge">Recomandat</span>}
-                  </h3>
-                  <p>Start: {new Date(lobby.dateTime).toLocaleString('ro-RO')}</p>
-                  <p>
-                    Participanti: {lobby.participantCount}/{lobby.maxPlayers}
-                  </p>
-                  <p className="hint">
-                    Host: <strong>{lobby.hostUsername ?? '—'}</strong>
-                  </p>
-                </div>
-                <div className="lobby-actions">
-                  <button type="button" className="button-secondary" onClick={() => setSelectedLobbyId(lobby.id)}>
-                    Detalii
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleJoin(lobby.id)}
-                    disabled={!user || isParticipant || lobby.availableSpots < 1}
-                  >
-                    Join
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLeave(lobby.id)}
-                    disabled={!user || !isParticipant}
-                  >
-                    Leave
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+      <DashboardSocialPanel
+        user={user}
+        profile={profile}
+        myLobbies={myLobbies}
+        activeLobbies={activeLobbies}
+        chatLobbyId={chatLobbyId}
+        onOpenChat={handleOpenChat}
+        onLogout={clearUser}
+        isCollapsed={isSocialCollapsed}
+        onToggleCollapsed={() => setIsSocialCollapsed((value) => !value)}
+      />
 
       {selectedLobbyId && (
         <LobbyDetailPanel
@@ -341,7 +300,7 @@ export default function HomePage() {
           onChanged={handleDetailChanged}
         />
       )}
-    </>
+    </div>
   )
 }
 
