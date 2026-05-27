@@ -1,9 +1,9 @@
 const NAV_ITEMS = [
-  { id: 'lobbies', label: 'Lobbies', icon: '⚽' },
-  { id: 'discover-sports', label: 'Discover sports', icon: '🧭' },
-  { id: 'communities', label: 'Communities', icon: '🤝' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
-  { id: 'friends', label: 'Friends', icon: '👥' },
+  { id: 'lobbies', label: 'Lobbies' },
+  { id: 'discover-sports', label: 'Discover sports' },
+  { id: 'communities', label: 'Communities' },
+  { id: 'profile', label: 'Profile' },
+  { id: 'friends', label: 'Friends' },
 ]
 
 export default function DashboardSidebar({ activeSection, onSelect, onLogout }) {
@@ -21,9 +21,6 @@ export default function DashboardSidebar({ activeSection, onSelect, onLogout }) 
             className={`dashboard-sidebar__link ${activeSection === item.id ? 'is-active' : ''}`}
             onClick={() => onSelect(item.id)}
           >
-            <span className="dashboard-sidebar__icon" aria-hidden="true">
-              {item.icon}
-            </span>
             {item.label}
           </button>
         ))}

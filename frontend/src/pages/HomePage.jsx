@@ -53,6 +53,7 @@ export default function HomePage() {
     dateTime: '',
     maxPlayers: 10,
   })
+  const [isCreateLobbyOpen, setIsCreateLobbyOpen] = useState(false)
 
   const canCreateLobby = useMemo(() => Boolean(user?.onboardingComplete), [user])
 
@@ -177,6 +178,7 @@ export default function HomePage() {
         dateTime: '',
         maxPlayers: 10,
       })
+      setIsCreateLobbyOpen(false)
       await refreshLobbies()
     } catch (error) {
       if (!isSessionExpiredError(error.message)) {
@@ -254,6 +256,9 @@ export default function HomePage() {
         createLobbyForm={createLobbyForm}
         onUpdateForm={updateForm}
         onCreateLobby={handleCreateLobby}
+        isCreateLobbyOpen={isCreateLobbyOpen}
+        onToggleCreateLobby={() => setIsCreateLobbyOpen((current) => !current)}
+        onCloseCreateLobby={() => setIsCreateLobbyOpen(false)}
         filters={filters}
         onUpdateFilter={updateFilter}
         activeLobbies={activeLobbies}
@@ -285,8 +290,11 @@ export default function HomePage() {
         profile={profile}
         myLobbies={myLobbies}
         activeLobbies={activeLobbies}
-        chatLobbyId={chatLobbyId}
-        onOpenChat={handleOpenChat}
+        onOpenProfile={() => handleSelectSection('profile')}
+        onOpenLobby={(lobbyId) => {
+          handleSelectSection('lobbies')
+          setSelectedLobbyId(lobbyId)
+        }}
         onLogout={clearUser}
         isCollapsed={isSocialCollapsed}
         onToggleCollapsed={() => setIsSocialCollapsed((value) => !value)}
