@@ -4,7 +4,8 @@ const USER_KEY = 'sportlink_user'
 const REGISTRATION_KEY = 'sportlink_registration'
 
 export function loadPersistedUser() {
-  const persisted = localStorage.getItem(USER_KEY)
+  // Keep auth per-tab so different tabs can use different accounts.
+  const persisted = sessionStorage.getItem(USER_KEY)
   if (!persisted) {
     return null
   }
@@ -12,23 +13,23 @@ export function loadPersistedUser() {
   try {
     const user = JSON.parse(persisted)
     if (user?.accessToken && isTokenExpired(user.accessToken)) {
-      localStorage.removeItem(USER_KEY)
+      sessionStorage.removeItem(USER_KEY)
       markSessionExpired()
       return null
     }
     return user
   } catch {
-    localStorage.removeItem(USER_KEY)
+    sessionStorage.removeItem(USER_KEY)
     return null
   }
 }
 
 export function persistUser(user) {
-  localStorage.setItem(USER_KEY, JSON.stringify(user))
+  sessionStorage.setItem(USER_KEY, JSON.stringify(user))
 }
 
 export function clearPersistedUser() {
-  localStorage.removeItem(USER_KEY)
+  sessionStorage.removeItem(USER_KEY)
 }
 
 export function loadRegistrationDraft() {

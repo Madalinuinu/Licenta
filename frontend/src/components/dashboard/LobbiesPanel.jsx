@@ -20,12 +20,15 @@ export default function LobbiesPanel({
   onJoin,
   onLeave,
   onOpenChat,
+  onOpenUserProfile,
 }) {
-  const [datePart, setDatePart] = useState(createLobbyForm.dateTime?.slice(0, 10) ?? '')
+  const normalizedSports = useMemo(() => normalizeSportsToEnglish(availableSports), [availableSports])
+  const dateOptions = useMemo(() => buildDateOptions(7), [])
+  const defaultDateValue = dateOptions[0]?.value ?? ''
+  const [datePart, setDatePart] = useState(createLobbyForm.dateTime?.slice(0, 10) || defaultDateValue)
   const [timePart, setTimePart] = useState(createLobbyForm.dateTime?.slice(11, 16) ?? '')
   const [isMapVisible, setIsMapVisible] = useState(false)
   const todayDateValue = useMemo(() => formatDateValue(new Date()), [])
-  const dateOptions = useMemo(() => buildDateOptions(7), [])
   const timeOptions = useMemo(() => buildTimeOptions('07:00', '23:00', 30), [])
   const filteredTimeOptions = useMemo(() => {
     if (!datePart) {
@@ -52,9 +55,11 @@ export default function LobbiesPanel({
   }, [datePart, timeOptions, todayDateValue])
 
   useEffect(() => {
-    setDatePart(createLobbyForm.dateTime?.slice(0, 10) ?? '')
-    setTimePart(createLobbyForm.dateTime?.slice(11, 16) ?? '')
-  }, [createLobbyForm.dateTime])
+    const nextDate = createLobbyForm.dateTime?.slice(0, 10)
+    const nextTime = createLobbyForm.dateTime?.slice(11, 16)
+    setDatePart(nextDate || defaultDateValue)
+    setTimePart(nextTime ?? '')
+  }, [createLobbyForm.dateTime, defaultDateValue])
 
   useEffect(() => {
     if (!timePart) {
@@ -94,6 +99,10 @@ export default function LobbiesPanel({
     setIsMapVisible((value) => !value)
   }
 
+  function closeMapPreview() {
+    setIsMapVisible(false)
+  }
+
   return (
     <div className="dashboard-panel">
       <header className="dashboard-panel__header">
@@ -119,18 +128,17 @@ export default function LobbiesPanel({
                 ×
               </button>
             </div>
-            <p>Set sport, location and time to start a new game session.</p>
             <form onSubmit={onCreateLobby} className="dashboard-lobby-form dashboard-lobby-form--modal">
               <label className="dashboard-lobby-field">
                 <span>Sport</span>
                 <select
-                  value={createLobbyForm.sport}
+                  value={normalizeSportLabelToEnglish(createLobbyForm.sport)}
                   onChange={(event) => onUpdateForm('sport', event.target.value)}
                   required
                   disabled={!canCreateLobby}
                 >
                   <option value="">Choose sport</option>
-                  {availableSports.map((sport) => (
+                  {normalizedSports.map((sport) => (
                     <option key={sport.code} value={sport.displayName}>
                       {sport.displayName}
                     </option>
@@ -154,18 +162,11 @@ export default function LobbiesPanel({
                     className={`dashboard-location-icon-btn ${isMapVisible ? 'is-active' : ''}`}
                     onClick={toggleMapPreview}
                     disabled={!canCreateLobby}
-                    aria-label="Toggle mini map preview"
+                    aria-label="Open location map"
                     aria-pressed={isMapVisible}
                     title="Open map"
                   />
                 </div>
-                {isMapVisible && (
-                  <LocationMapPicker
-                    sport={createLobbyForm.sport}
-                    locationQuery={createLobbyForm.location}
-                    onMarkerSelect={(selectedLocation) => onUpdateForm('location', selectedLocation)}
-                  />
-                )}
               </label>
               <div className="dashboard-lobby-field dashboard-lobby-field--datetime">
                 <div className="dashboard-datetime-picker">
@@ -227,6 +228,38 @@ export default function LobbiesPanel({
                 </div>
               </div>
             </form>
+
+            {isMapVisible && (
+              <div
+                className="dashboard-location-map-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Choose location from map"
+              >
+                <div className="dashboard-location-map-modal__backdrop" onClick={closeMapPreview} />
+                <div className="dashboard-location-map-modal__panel">
+                  <div className="dashboard-location-map-modal__header">
+                    <h4>Choose location</h4>
+                    <button
+                      type="button"
+                      className="dashboard-location-map-modal__close"
+                      onClick={closeMapPreview}
+                      aria-label="Close location map"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <LocationMapPicker
+                    sport={createLobbyForm.sport}
+                    locationQuery={createLobbyForm.location}
+                    onMarkerSelect={(selectedLocation) => {
+                      onUpdateForm('location', selectedLocation)
+                      closeMapPreview()
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -246,9 +279,12 @@ export default function LobbiesPanel({
             value={filters.search}
             onChange={(event) => onUpdateFilter('search', event.target.value)}
           />
-          <select value={filters.sport} onChange={(event) => onUpdateFilter('sport', event.target.value)}>
+          <select
+            value={normalizeSportLabelToEnglish(filters.sport)}
+            onChange={(event) => onUpdateFilter('sport', event.target.value)}
+          >
             <option value="">All sports</option>
-            {availableSports.map((sport) => (
+            {normalizedSports.map((sport) => (
               <option key={sport.code} value={sport.displayName}>
                 {sport.displayName}
               </option>
@@ -285,12 +321,20 @@ export default function LobbiesPanel({
                     Players: {lobby.participantCount}/{lobby.maxPlayers}
                   </p>
                   <p className="hint">
-                    Host: <strong>{lobby.hostUsername ?? '—'}</strong>
+                    Host:{' '}
+                    <button
+                      type="button"
+                      className="username-link-btn"
+                      onClick={() => onOpenUserProfile?.(lobby.hostId)}
+                      disabled={!lobby.hostId}
+                    >
+                      {lobby.hostUsername ?? '—'}
+                    </button>
                   </p>
                 </div>
                 <div className="lobby-actions">
                   <button type="button" className="button-secondary" onClick={() => onOpenChat(lobby.id)}>
-                    Chat
+                    Open
                   </button>
                   <button
                     type="button"
@@ -351,4 +395,55 @@ function formatDateValue(date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
+}
+
+function normalizeSportsToEnglish(sports) {
+  const uniqueByLabel = new Map()
+  for (const sport of sports ?? []) {
+    const englishLabel = normalizeSportLabelToEnglish(sport?.displayName)
+    if (!englishLabel) {
+      continue
+    }
+    const key = englishLabel.toLowerCase()
+    if (!uniqueByLabel.has(key)) {
+      uniqueByLabel.set(key, {
+        code: sport?.code ?? key,
+        displayName: englishLabel,
+      })
+    }
+  }
+  return Array.from(uniqueByLabel.values()).sort((a, b) => a.displayName.localeCompare(b.displayName))
+}
+
+function normalizeSportLabelToEnglish(label) {
+  const value = (label ?? '').trim().toLowerCase()
+  if (!value) {
+    return ''
+  }
+
+  const map = {
+    fotbal: 'Football',
+    football: 'Football',
+    baschet: 'Basketball',
+    basketball: 'Basketball',
+    volei: 'Volleyball',
+    volleyball: 'Volleyball',
+    tenis: 'Tennis',
+    tennis: 'Tennis',
+    handbal: 'Handball',
+    handball: 'Handball',
+    padel: 'Padel',
+    rugby: 'Rugby',
+    badminton: 'Badminton',
+    squash: 'Squash',
+    alergare: 'Running',
+    running: 'Running',
+    ciclism: 'Cycling',
+    cycling: 'Cycling',
+    inot: 'Swimming',
+    înot: 'Swimming',
+    swimming: 'Swimming',
+  }
+
+  return map[value] ?? label
 }

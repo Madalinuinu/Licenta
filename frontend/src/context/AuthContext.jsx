@@ -45,12 +45,26 @@ export function AuthProvider({ children }) {
     }, 30_000)
 
     return () => window.clearInterval(interval)
-  }, [user?.accessToken])
+  }, [user?.accessToken, user?.userId])
+
+  useEffect(() => {
+    if (!user?.userId) {
+      return undefined
+    }
+    const handleBeforeUnload = () => {
+      markUserOffline(user.userId)
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [user?.userId])
 
   const value = useMemo(
     () => ({
       user,
       login(nextUser) {
+        if (user?.userId && user.userId !== nextUser?.userId) {
+          markUserOffline(user.userId)
+        }
         persistUser(nextUser)
         markUserOnline(nextUser?.userId)
         setUser(nextUser)

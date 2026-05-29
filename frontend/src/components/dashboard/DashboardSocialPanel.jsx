@@ -6,6 +6,11 @@ import {
   listFriends,
   subscribeSocialUpdates,
 } from '../../utils/friendRequestsStorage.js'
+import {
+  getLobbyMessages,
+  sendLobbyMessage,
+  subscribeLobbyChatUpdates,
+} from '../../utils/lobbyChatStorage.js'
 import { getOnlineUserIds, subscribePresenceUpdates } from '../../utils/presenceStorage.js'
 
 export default function DashboardSocialPanel({
@@ -13,14 +18,18 @@ export default function DashboardSocialPanel({
   profile,
   myLobbies,
   activeLobbies,
+  chatLobbyId,
   onOpenLobby,
+  onOpenUserProfile,
+  onToggleChat,
   onLogout,
   onOpenProfile,
   isCollapsed,
   onToggleCollapsed,
 }) {
   const displayName = user?.name || user?.username || 'Player'
-  const [, setSocialTick] = useState(0)
+  const [socialTick, setSocialTick] = useState(0)
+  const [chatText, setChatText] = useState('')
   const [expandedSections, setExpandedSections] = useState({
     friends: true,
     activeLobbies: true,
@@ -29,11 +38,17 @@ export default function DashboardSocialPanel({
   useEffect(() => {
     const unsubscribeSocial = subscribeSocialUpdates(() => setSocialTick((t) => t + 1))
     const unsubscribePresence = subscribePresenceUpdates(() => setSocialTick((t) => t + 1))
+    const unsubscribeLobbyChat = subscribeLobbyChatUpdates(() => setSocialTick((t) => t + 1))
     return () => {
       unsubscribeSocial()
       unsubscribePresence()
+      unsubscribeLobbyChat()
     }
   }, [])
+
+  useEffect(() => {
+    setChatText('')
+  }, [chatLobbyId])
 
   const friends = useMemo(() => {
     const merged = new Map()
@@ -64,9 +79,31 @@ export default function DashboardSocialPanel({
 
   const onlineIds = getOnlineUserIds()
   const isSelfOnline = user ? onlineIds.has(user.userId) : false
+  const chatLobby = useMemo(
+    () => (chatLobbyId ? (activeLobbies ?? []).find((lobby) => lobby.id === chatLobbyId) : null),
+    [activeLobbies, chatLobbyId],
+  )
+  const chatMessages = useMemo(
+    () => (chatLobbyId ? getLobbyMessages(chatLobbyId) : []),
+    [chatLobbyId, socialTick],
+  )
 
   function toggleSection(sectionKey) {
     setExpandedSections((current) => ({ ...current, [sectionKey]: !current[sectionKey] }))
+  }
+
+  function handleSubmitChat(event) {
+    event.preventDefault()
+    if (!user?.userId || !chatLobbyId || !chatText.trim()) {
+      return
+    }
+    sendLobbyMessage({
+      lobbyId: chatLobbyId,
+      senderId: user.userId,
+      senderUsername: user.username ?? displayName,
+      text: chatText,
+    })
+    setChatText('')
   }
 
   return (
@@ -123,7 +160,14 @@ export default function DashboardSocialPanel({
                   {friends.map((f) => (
                     <li key={`${f.friendId ?? 'na'}-${f.friendUsername}`}>
                       <div className="dashboard-social__friend-row">
-                        <span className="dashboard-social__friend-name">{f.friendUsername}</span>
+                        <button
+                          type="button"
+                          className="username-link-btn dashboard-social__friend-name"
+                          onClick={() => onOpenUserProfile?.(f.friendId)}
+                          disabled={!f.friendId}
+                        >
+                          {f.friendUsername}
+                        </button>
                         <span
                           className={`badge ${
                             f.friendId && onlineIds.has(f.friendId) ? 'badge-online' : 'badge-offline'
@@ -142,7 +186,14 @@ export default function DashboardSocialPanel({
                   {incoming.map((r) => (
                     <li key={r.id}>
                       <div className="dashboard-social__friend-row">
-                        <span className="dashboard-social__friend-name">{r.senderUsername}</span>
+                        <button
+                          type="button"
+                          className="username-link-btn dashboard-social__friend-name"
+                          onClick={() => onOpenUserProfile?.(r.senderId)}
+                          disabled={!r.senderId}
+                        >
+                          {r.senderUsername}
+                        </button>
                         <div className="dashboard-social__friend-actions">
                           <button
                             type="button"
@@ -199,6 +250,50 @@ export default function DashboardSocialPanel({
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {chatLobby && (
+                <div className="dashboard-social__chat">
+                  <p className="dashboard-social__chat-title">
+                    Chat - {chatLobby.sport} in {chatLobby.location}
+                  </p>
+                  <div className="dashboard-social__chat-messages">
+                    {chatMessages.length === 0 ? (
+                      <p className="dashboard-social__empty">No messages yet. Start the conversation.</p>
+                    ) : (
+                      chatMessages.map((message) => (
+                        <div
+                          key={message.id}
+                          className={`dashboard-social__chat-message ${
+                            message.senderId === user?.userId ? 'is-own' : ''
+                          }`}
+                        >
+                          <p className="dashboard-social__chat-author">{message.senderUsername}</p>
+                          <p className="dashboard-social__chat-text">{message.text}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form className="dashboard-social__chat-form" onSubmit={handleSubmitChat}>
+                    <input
+                      type="text"
+                      value={chatText}
+                      onChange={(event) => setChatText(event.target.value)}
+                      placeholder="Type a message..."
+                      maxLength={250}
+                    />
+                    <button type="submit" className="button-small">
+                      Send
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    className="button-secondary button-small"
+                    onClick={() => onToggleChat?.(chatLobbyId)}
+                  >
+                    Close chat
+                  </button>
+                </div>
               )}
             </div>
           )}

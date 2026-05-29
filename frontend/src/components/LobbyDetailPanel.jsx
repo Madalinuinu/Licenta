@@ -15,9 +15,21 @@ import {
   sendFriendRequest,
   subscribeSocialUpdates,
 } from '../utils/friendRequestsStorage.js'
+import {
+  getLobbyMessages,
+  sendLobbyMessage,
+  subscribeLobbyChatUpdates,
+} from '../utils/lobbyChatStorage.js'
 import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
 
-export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) {
+export default function LobbyDetailPanel({
+  lobbyId,
+  user,
+  onClose,
+  onChanged,
+  fullPage = false,
+  onOpenUserProfile,
+}) {
   const [lobby, setLobby] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -25,6 +37,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   const [isBusy, setIsBusy] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editForm, setEditForm] = useState({ location: '', dateTime: '' })
+  const [chatText, setChatText] = useState('')
 
   // Re-render when local friend-request state changes.
   const [, setSocialTick] = useState(0)
@@ -40,6 +53,14 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   useEffect(() => {
     return subscribeSocialUpdates(() => setSocialTick((t) => t + 1))
   }, [])
+
+  useEffect(() => {
+    return subscribeLobbyChatUpdates(() => setSocialTick((t) => t + 1))
+  }, [])
+
+  useEffect(() => {
+    setChatText('')
+  }, [lobbyId])
 
   async function loadLobby() {
     setIsLoading(true)
@@ -66,7 +87,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
     try {
       const updated = await joinLobby(lobbyId, user.userId)
       setLobby(updated)
-      setSuccess('Ai intrat in lobby.')
+      setSuccess('You joined the lobby.')
       onChanged?.()
     } catch (joinError) {
       setError(joinError.message)
@@ -76,6 +97,9 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   }
 
   async function handleLeave() {
+    if (!window.confirm('Are you sure you want to leave this lobby?')) {
+      return
+    }
     setIsBusy(true)
     setError('')
     try {
@@ -86,7 +110,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
         return
       }
       setLobby(result)
-      setSuccess('Ai iesit din lobby.')
+      setSuccess('You left the lobby.')
       onChanged?.()
     } catch (leaveError) {
       setError(leaveError.message)
@@ -106,7 +130,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
       })
       setLobby(updated)
       setIsEditing(false)
-      setSuccess('Lobby actualizat.')
+      setSuccess('Lobby updated.')
       onChanged?.()
     } catch (saveError) {
       setError(saveError.message)
@@ -116,7 +140,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   }
 
   async function handleCloseLobby() {
-    if (!window.confirm('Inchizi lobby-ul pentru toti participantii?')) {
+    if (!window.confirm('Close this lobby for all participants?')) {
       return
     }
     setIsBusy(true)
@@ -133,7 +157,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
   }
 
   async function handleKick(targetUserId, username) {
-    if (!window.confirm(`Scoate pe @${username} din lobby?`)) {
+    if (!window.confirm(`Are you sure you want to remove this person (@${username}) from the lobby?`)) {
       return
     }
     setIsBusy(true)
@@ -146,7 +170,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
         return
       }
       setLobby(result)
-      setSuccess(`@${username} a fost scos din lobby.`)
+      setSuccess(`@${username} was removed from the lobby.`)
       onChanged?.()
     } catch (kickError) {
       setError(kickError.message)
@@ -155,11 +179,41 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
     }
   }
 
+  function handleSubmitChat(event) {
+    event.preventDefault()
+    if (!lobbyId || !user?.userId || !chatText.trim()) {
+      return
+    }
+    sendLobbyMessage({
+      lobbyId,
+      senderId: user.userId,
+      senderUsername: user.username ?? user.name ?? 'Player',
+      text: chatText,
+    })
+    setChatText('')
+  }
+
+  function openLocationInMaps() {
+    if (!lobby?.location) {
+      return
+    }
+    const query = `${lobby.location} ${lobby.sport ?? ''}`.trim()
+    window.open(
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+      '_blank',
+      'noopener,noreferrer',
+    )
+  }
+
+  const containerClassName = fullPage ? 'lobby-detail-page' : 'lobby-detail-overlay'
+  const panelClassName = fullPage ? 'lobby-detail-panel lobby-detail-panel--page' : 'lobby-detail-panel'
+  const containerProps = fullPage ? {} : { onClick: onClose }
+
   if (isLoading) {
     return (
-      <div className="lobby-detail-overlay" onClick={onClose}>
-        <div className="lobby-detail-panel" onClick={(event) => event.stopPropagation()}>
-          <p className="hint">Se incarca...</p>
+      <div className={containerClassName} {...containerProps}>
+        <div className={panelClassName} onClick={(event) => event.stopPropagation()}>
+          <p className="hint">Loading...</p>
         </div>
       </div>
     )
@@ -167,24 +221,38 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
 
   if (!lobby) {
     return (
-      <div className="lobby-detail-overlay" onClick={onClose}>
-        <div className="lobby-detail-panel" onClick={(event) => event.stopPropagation()}>
+      <div className={containerClassName} {...containerProps}>
+        <div className={panelClassName} onClick={(event) => event.stopPropagation()}>
           {error && <p className="message error">{error}</p>}
           <button type="button" onClick={onClose}>
-            Inchide
+            Close
           </button>
         </div>
       </div>
     )
   }
 
+  const chatMessages = getLobbyMessages(lobbyId)
+
   return (
-    <div className="lobby-detail-overlay" onClick={onClose}>
-      <div className="lobby-detail-panel" onClick={(event) => event.stopPropagation()}>
+    <div className={containerClassName} {...containerProps}>
+      <div className={panelClassName} onClick={(event) => event.stopPropagation()}>
         <div className="lobby-detail-header">
-          <h2>
-            {lobby.sport} — {lobby.location}
-          </h2>
+          <div className="lobby-detail-title-block">
+            <h2>
+              <span>
+                {lobby.sport} — {lobby.location}
+              </span>
+              <button
+                type="button"
+                className="button-secondary lobby-detail-map-link"
+                onClick={openLocationInMaps}
+                aria-label="Open location in Google Maps"
+                title="Open in Google Maps"
+              />
+            </h2>
+            {lobby.recommended && <span className="badge">Recommended for you</span>}
+          </div>
           <button type="button" className="button-secondary" onClick={onClose}>
             X
           </button>
@@ -195,32 +263,86 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
 
         <div className="lobby-detail-meta">
           <p>
-            <strong>Sport:</strong> {lobby.sport}
+            <strong>Start:</strong> {new Date(lobby.dateTime).toLocaleString('en-GB')}
           </p>
+          <div className="lobby-detail-meta-row">
+            <p>
+              <strong>Spots:</strong> {lobby.participantCount}/{lobby.maxPlayers} (
+              {lobby.availableSpots} open)
+            </p>
+            {!isParticipant && (
+              <button
+                type="button"
+                className="button-small lobby-detail-inline-join"
+                onClick={handleJoin}
+                disabled={isBusy || lobby.availableSpots < 1 || hasStarted}
+              >
+                Join
+              </button>
+            )}
+          </div>
           <p>
-            <strong>Locatie:</strong> {lobby.location}
+            <strong>Host:</strong>{' '}
+            <button
+              type="button"
+              className="username-link-btn"
+              onClick={() => onOpenUserProfile?.(lobby.hostId)}
+              disabled={!lobby.hostId}
+            >
+              {lobby.hostUsername}
+            </button>
+            {isHost && <span className="badge badge-host"> You </span>}
           </p>
-          <p>
-            <strong>Start:</strong> {new Date(lobby.dateTime).toLocaleString('ro-RO')}
-          </p>
-          <p>
-            <strong>Locuri:</strong> {lobby.participantCount}/{lobby.maxPlayers} (
-            {lobby.availableSpots} libere)
-          </p>
-          <p>
-            <strong>Host:</strong> {lobby.hostUsername}
-            {isHost && <span className="badge badge-host"> Tu </span>}
-          </p>
-          {lobby.recommended && <span className="badge">Recomandat pentru tine</span>}
-          {hasStarted && <p className="message error">Lobby-ul a inceput deja.</p>}
+          {hasStarted && <p className="message error">This lobby has already started.</p>}
         </div>
 
+        {isParticipant && (
+          <section className="dashboard-social__chat">
+            <p className="dashboard-social__chat-title">Lobby chat</p>
+            <div className="dashboard-social__chat-messages">
+              {chatMessages.length === 0 ? (
+                <p className="dashboard-social__empty">No messages yet. Start the conversation.</p>
+              ) : (
+                chatMessages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={`dashboard-social__chat-message ${message.senderId === user?.userId ? 'is-own' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="username-link-btn dashboard-social__chat-author-link"
+                      onClick={() => onOpenUserProfile?.(message.senderId)}
+                      disabled={!message.senderId}
+                    >
+                      {message.senderUsername}
+                    </button>
+                    <p className="dashboard-social__chat-text">{message.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <form className="dashboard-social__chat-form" onSubmit={handleSubmitChat}>
+              <input
+                type="text"
+                value={chatText}
+                onChange={(event) => setChatText(event.target.value)}
+                placeholder="Write a message..."
+                maxLength={250}
+              />
+              <button type="submit" className="button-small">
+                Send
+              </button>
+            </form>
+          </section>
+        )}
+
         <section className="lobby-participants-section">
-          <h3>Participanti ({lobby.participants?.length ?? 0})</h3>
+          <h3>Participants ({lobby.participants?.length ?? 0})</h3>
           <ul className="lobby-participants-list">
             {getSortedParticipants(lobby.participants ?? [], user?.userId).map((participant) => {
               const youId = user?.userId
               const isYou = Boolean(youId && participant.userId === youId)
+              const canKick = Boolean(isHost && !participant.host && !hasStarted)
 
               const relation = user
                 ? getPendingRelationship({ currentUserId: user.userId, otherUserId: participant.userId })
@@ -230,80 +352,84 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
 
               return (
                 <li key={participant.userId} className="lobby-participant-row">
-                  <div>
-                    <strong>@{participant.username}</strong>
-                    {isYou && <span className="badge badge-you">You</span>}
-                    {!isYou && participant.host && <span className="badge badge-host">Host</span>}
-                    <p className="hint">
-                      Intrat: {new Date(participant.joinedAt).toLocaleString('ro-RO')}
-                    </p>
-                  </div>
+                  <div className="lobby-participant-card">
+                    <div>
+                    <button
+                      type="button"
+                      className="username-link-btn username-link-btn--strong"
+                      onClick={() => onOpenUserProfile?.(participant.userId)}
+                      disabled={!participant.userId}
+                    >
+                      @{participant.username}
+                    </button>
+                      {isYou && <span className="badge badge-you">You</span>}
+                      {!isYou && participant.host && <span className="badge badge-host">Host</span>}
+                      {canShowFriendActions && relation.isFriend && <span className="badge">Friend</span>}
+                    </div>
 
-                  <div className="lobby-participant-actions">
-                    {isHost && !participant.host && !hasStarted && (
-                      <button
-                        type="button"
-                        className="button-danger button-small"
-                        disabled={isBusy}
-                        onClick={() => handleKick(participant.userId, participant.username)}
-                      >
-                        Kick
-                      </button>
-                    )}
-
-                    {canShowFriendActions && relation.incomingPending && (
-                      <div className="friend-request-accept">
-                        <button
-                          type="button"
-                          className="button-secondary button-small"
-                          disabled={isBusy}
-                          onClick={() =>
-                            acceptFriendRequest({ senderId: participant.userId, receiverId: user.userId })
-                          }
-                        >
-                          Accept
-                        </button>
-                        <button
-                          type="button"
-                          className="button-danger button-small"
-                          disabled={isBusy}
-                          onClick={() =>
-                            declineFriendRequest({ senderId: participant.userId, receiverId: user.userId })
-                          }
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    )}
-
-                    {canShowFriendActions && relation.outgoingPending && (
-                      <span className="badge badge-muted">Requested</span>
-                    )}
-
-                    {canShowFriendActions && relation.isFriend && <span className="badge">Friend</span>}
-
-                    {canShowFriendActions &&
-                      !relation.isFriend &&
-                      !relation.incomingPending &&
-                      !relation.outgoingPending && (
-                        <button
-                          type="button"
-                          className="friend-request-btn"
-                          disabled={isBusy}
-                          aria-label={`Send friend request to ${participant.username}`}
-                          onClick={() => {
-                            sendFriendRequest({
-                              senderId: user.userId,
-                              senderUsername: user.username,
-                              receiverId: participant.userId,
-                              receiverUsername: participant.username,
-                            })
-                          }}
-                        >
-                          <EnvelopeIcon />
-                        </button>
+                    <div className="lobby-participant-actions">
+                      {canShowFriendActions && relation.incomingPending && (
+                        <div className="friend-request-accept">
+                          <button
+                            type="button"
+                            className="button-secondary button-small"
+                            disabled={isBusy}
+                            onClick={() =>
+                              acceptFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                            }
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            className="button-danger button-small"
+                            disabled={isBusy}
+                            onClick={() =>
+                              declineFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                            }
+                          >
+                            Decline
+                          </button>
+                        </div>
                       )}
+
+                      {canShowFriendActions && relation.outgoingPending && (
+                        <span className="badge badge-muted">Requested</span>
+                      )}
+
+                      {canShowFriendActions &&
+                        !relation.isFriend &&
+                        !relation.incomingPending &&
+                        !relation.outgoingPending && (
+                          <button
+                            type="button"
+                            className="friend-request-btn"
+                            disabled={isBusy}
+                            aria-label={`Send friend request to ${participant.username}`}
+                            onClick={() => {
+                              sendFriendRequest({
+                                senderId: user.userId,
+                                senderUsername: user.username,
+                                receiverId: participant.userId,
+                                receiverUsername: participant.username,
+                              })
+                            }}
+                          >
+                            <EnvelopeIcon />
+                          </button>
+                        )}
+                    </div>
                   </div>
+                  {canKick && (
+                    <button
+                      type="button"
+                      className="button-danger button-small lobby-kick-btn"
+                      disabled={isBusy}
+                      onClick={() => handleKick(participant.userId, participant.username)}
+                    >
+                      Kick
+                    </button>
+                  )}
                 </li>
               )
             })}
@@ -312,14 +438,24 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
 
         {isHost && !hasStarted && (
           <section className="lobby-host-actions">
-            <h3>Actiuni host</h3>
+            <h3>Host actions</h3>
             {!isEditing ? (
               <div className="lobby-host-buttons">
-                <button type="button" onClick={() => setIsEditing(true)} disabled={isBusy}>
-                  Editeaza lobby
+                <button
+                  type="button"
+                  className="button-small lobby-detail-btn"
+                  onClick={() => setIsEditing(true)}
+                  disabled={isBusy}
+                >
+                  Edit lobby
                 </button>
-                <button type="button" className="button-danger" onClick={handleCloseLobby} disabled={isBusy}>
-                  Inchide lobby
+                <button
+                  type="button"
+                  className="button-danger button-small lobby-detail-btn"
+                  onClick={handleCloseLobby}
+                  disabled={isBusy}
+                >
+                  Close lobby
                 </button>
               </div>
             ) : (
@@ -328,7 +464,7 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
                   type="text"
                   value={editForm.location}
                   onChange={(event) => setEditForm((c) => ({ ...c, location: event.target.value }))}
-                  placeholder="Locatie"
+                  placeholder="Location"
                   required
                 />
                 <input
@@ -338,16 +474,16 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
                   required
                 />
                 <div className="lobby-host-buttons">
-                  <button type="submit" disabled={isBusy}>
-                    Salveaza
+                  <button type="submit" className="button-small lobby-detail-btn" disabled={isBusy}>
+                    Save
                   </button>
                   <button
                     type="button"
-                    className="button-secondary"
+                    className="button-secondary button-small lobby-detail-btn"
                     onClick={() => setIsEditing(false)}
                     disabled={isBusy}
                   >
-                    Anuleaza
+                    Cancel
                   </button>
                 </div>
               </form>
@@ -356,17 +492,13 @@ export default function LobbyDetailPanel({ lobbyId, user, onClose, onChanged }) 
         )}
 
         <div className="lobby-detail-actions">
-          {!isParticipant && (
+          {isParticipant && (
             <button
               type="button"
-              onClick={handleJoin}
-              disabled={isBusy || lobby.availableSpots < 1 || hasStarted}
+              className="button-small lobby-detail-btn lobby-detail-btn--leave"
+              onClick={handleLeave}
+              disabled={isBusy}
             >
-              Join
-            </button>
-          )}
-          {isParticipant && (
-            <button type="button" onClick={handleLeave} disabled={isBusy}>
               Leave
             </button>
           )}

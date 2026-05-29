@@ -3,6 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import PasswordField from '../PasswordField.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import {
+  acceptFriendRequest,
+  declineFriendRequest,
+  getPendingRelationship,
+  sendFriendRequest,
+} from '../../utils/friendRequestsStorage.js'
+import {
   confirmEmailChange,
   confirmPasswordChange,
   deleteAccount,
@@ -14,12 +20,15 @@ import {
 import { isSessionExpiredError } from '../../utils/tokenUtils.js'
 import { normalizeUsername, validateUsername } from '../../utils/usernameValidation.js'
 
-export default function ProfilePanel() {
+export default function ProfilePanel({ viewedUserId = null, onOpenOwnProfile }) {
   const navigate = useNavigate()
   const { user, updateUser, logout } = useAuth()
   const [profile, setProfile] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const normalizedViewedUserId = viewedUserId ? Number(viewedUserId) : null
+  const targetUserId = normalizedViewedUserId ?? user?.userId
+  const isViewingOwnProfile = !normalizedViewedUserId || normalizedViewedUserId === user?.userId
 
   const [newUsername, setNewUsername] = useState('')
   const [isSavingUsername, setIsSavingUsername] = useState(false)
@@ -40,18 +49,20 @@ export default function ProfilePanel() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
-    if (!user?.userId) {
+    if (!targetUserId) {
       return
     }
-    setNewUsername(user.username ?? '')
-    getUserProfile(user.userId)
+    if (isViewingOwnProfile) {
+      setNewUsername(user?.username ?? '')
+    }
+    getUserProfile(targetUserId)
       .then(setProfile)
       .catch((loadError) => {
         if (!isSessionExpiredError(loadError.message)) {
           setError(loadError.message)
         }
       })
-  }, [user?.userId, user?.username])
+  }, [targetUserId, isViewingOwnProfile, user?.username])
 
   const canDelete = user && deleteConfirmUsername === user.username && deleteConfirmPassword.length >= 6
 
@@ -220,6 +231,82 @@ export default function ProfilePanel() {
 
   if (!user) {
     return null
+  }
+
+  if (!isViewingOwnProfile) {
+    const relation = getPendingRelationship({
+      currentUserId: user?.userId,
+      otherUserId: targetUserId,
+    })
+
+    return (
+      <div className="dashboard-panel profile-page">
+        <header className="dashboard-panel__header">
+          <h2>Profile</h2>
+          <p className="dashboard-panel__subtitle">Public profile details.</p>
+        </header>
+
+        {error && <p className="message error">{error}</p>}
+
+        <div className="card profile-card">
+          <h3>Account info</h3>
+          <p>
+            <strong>Username:</strong> {profile?.username ?? '-'}
+          </p>
+          <p>
+            <strong>Email:</strong> {profile?.email ?? '-'}
+          </p>
+          {profile?.bio && <p className="profile-bio">{profile.bio}</p>}
+
+          {targetUserId && profile?.username && (
+            <div className="friends-search-actions" style={{ marginTop: 12 }}>
+              {relation.isFriend && <span className="badge">Friend</span>}
+              {relation.outgoingPending && <span className="badge badge-muted">Requested</span>}
+              {relation.incomingPending && (
+                <>
+                  <button
+                    type="button"
+                    className="button-secondary button-small"
+                    onClick={() => acceptFriendRequest({ senderId: targetUserId, receiverId: user.userId })}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    className="button-danger button-small"
+                    onClick={() => declineFriendRequest({ senderId: targetUserId, receiverId: user.userId })}
+                  >
+                    Decline
+                  </button>
+                </>
+              )}
+              {!relation.isFriend && !relation.outgoingPending && !relation.incomingPending && (
+                <button
+                  type="button"
+                  className="button-secondary button-small"
+                  onClick={() =>
+                    sendFriendRequest({
+                      senderId: user.userId,
+                      senderUsername: user.username,
+                      receiverId: targetUserId,
+                      receiverUsername: profile.username,
+                    })
+                  }
+                >
+                  Add friend
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="card profile-card">
+          <button type="button" className="button-secondary" onClick={() => onOpenOwnProfile?.()}>
+            Back to my profile
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (

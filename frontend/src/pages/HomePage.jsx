@@ -136,6 +136,15 @@ export default function HomePage() {
     }
   }
 
+  function handleOpenProfileUser(profileUserId) {
+    setActiveSection('profile')
+    if (profileUserId) {
+      setSearchParams({ section: 'profile', profileUserId: String(profileUserId) })
+    } else {
+      setSearchParams({ section: 'profile' })
+    }
+  }
+
   function updateFilter(field, value) {
     setFilters((current) => ({ ...current, [field]: value }))
   }
@@ -145,7 +154,9 @@ export default function HomePage() {
   }
 
   function handleOpenChat(lobbyId) {
-    setChatLobbyId((current) => (current === lobbyId ? null : lobbyId))
+    setChatLobbyId(null)
+    setActiveSection('lobbies')
+    setSelectedLobbyId(lobbyId)
   }
 
   async function clearUser() {
@@ -240,13 +251,25 @@ export default function HomePage() {
 
   let mainContent
   if (activeSection === 'profile') {
-    mainContent = <ProfilePanel />
+    const profileUserId = searchParams.get('profileUserId')
+    mainContent = <ProfilePanel viewedUserId={profileUserId} onOpenOwnProfile={() => handleOpenProfileUser(null)} />
   } else if (activeSection === 'discover-sports') {
     mainContent = <DiscoverSportsPanel />
   } else if (activeSection === 'communities') {
     mainContent = <CommunitiesPanel />
   } else if (activeSection === 'friends') {
     mainContent = <FriendsPanel user={user} profile={profile} activeLobbies={activeLobbies} />
+  } else if (selectedLobbyId) {
+    mainContent = (
+      <LobbyDetailPanel
+        lobbyId={selectedLobbyId}
+        user={user}
+        fullPage
+        onClose={() => setSelectedLobbyId(null)}
+        onChanged={handleDetailChanged}
+        onOpenUserProfile={handleOpenProfileUser}
+      />
+    )
   } else {
     mainContent = (
       <LobbiesPanel
@@ -267,6 +290,7 @@ export default function HomePage() {
         onJoin={handleJoin}
         onLeave={handleLeave}
         onOpenChat={handleOpenChat}
+        onOpenUserProfile={handleOpenProfileUser}
       />
     )
   }
@@ -290,24 +314,19 @@ export default function HomePage() {
         profile={profile}
         myLobbies={myLobbies}
         activeLobbies={activeLobbies}
-        onOpenProfile={() => handleSelectSection('profile')}
+        chatLobbyId={chatLobbyId}
+        onOpenProfile={() => handleOpenProfileUser(null)}
+        onOpenUserProfile={handleOpenProfileUser}
+        onToggleChat={handleOpenChat}
         onOpenLobby={(lobbyId) => {
           handleSelectSection('lobbies')
           setSelectedLobbyId(lobbyId)
+          setChatLobbyId(null)
         }}
         onLogout={clearUser}
         isCollapsed={isSocialCollapsed}
         onToggleCollapsed={() => setIsSocialCollapsed((value) => !value)}
       />
-
-      {selectedLobbyId && (
-        <LobbyDetailPanel
-          lobbyId={selectedLobbyId}
-          user={user}
-          onClose={() => setSelectedLobbyId(null)}
-          onChanged={handleDetailChanged}
-        />
-      )}
     </div>
   )
 }

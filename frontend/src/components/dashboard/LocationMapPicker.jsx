@@ -14,22 +14,18 @@ const redMarkerIcon = L.divIcon({
 
 /** Locații cunoscute în Brașov — folosite când OSM nu returnează nimic */
 const CURATED_BRASOV_VENUES = {
-  fotbal: [
-    { id: 'brasov-stadion-municipal', lat: 45.6427, lon: 25.5887, label: 'Stadionul Municipal, Brașov' },
-    { id: 'brasov-stadion-tineretului', lat: 45.6582, lon: 25.6014, label: 'Stadionul Tineretului, Brașov' },
-    { id: 'brasov-teren-sintetic-racadau', lat: 45.6358, lon: 25.6289, label: 'Teren sintetic Răcădău, Brașov' },
-    { id: 'brasov-teren-trinity', lat: 45.6512, lon: 25.6123, label: 'Teren fotbal Trinity, Brașov' },
-  ],
   football: [
     { id: 'brasov-stadion-municipal', lat: 45.6427, lon: 25.5887, label: 'Stadionul Municipal, Brașov' },
     { id: 'brasov-stadion-tineretului', lat: 45.6582, lon: 25.6014, label: 'Stadionul Tineretului, Brașov' },
-  ],
-  baschet: [
-    { id: 'brasov-sala-sporturi', lat: 45.6531, lon: 25.6012, label: 'Sala Sporturilor, Brașov' },
-    { id: 'brasov-basket-olympic', lat: 45.6498, lon: 25.5955, label: 'Teren baschet Olympic, Brașov' },
+    { id: 'brasov-teren-racadau', lat: 45.6358, lon: 25.6289, label: 'Teren Sintetic Răcădău, Brașov' },
   ],
   basketball: [
-    { id: 'brasov-sala-sporturi', lat: 45.6531, lon: 25.6012, label: 'Sala Sporturilor, Brașov' },
+    { id: 'brasov-sala-sporturilor', lat: 45.6531, lon: 25.6012, label: 'Sala Sporturilor Dumitru Popescu Colibași, Brașov' },
+    { id: 'brasov-parc-sportiv', lat: 45.6462, lon: 25.6079, label: 'Parcul Sportiv Brașov' },
+  ],
+  volleyball: [
+    { id: 'brasov-sala-sporturilor-volleyball', lat: 45.6531, lon: 25.6012, label: 'Sala Sporturilor Dumitru Popescu Colibași, Brașov' },
+    { id: 'brasov-parc-sportiv-volleyball', lat: 45.6462, lon: 25.6079, label: 'Parcul Sportiv Brașov' },
   ],
 }
 
@@ -39,7 +35,7 @@ export default function LocationMapPicker({ sport, locationQuery, onMarkerSelect
   const [error, setError] = useState('')
 
   const selectedSport = (sport || '').trim()
-  const sportKey = selectedSport.toLowerCase()
+  const sportKey = normalizeSportKey(selectedSport)
 
   const curatedMarkers = useMemo(() => {
     const list = CURATED_BRASOV_VENUES[sportKey] ?? []
@@ -146,12 +142,11 @@ function RecenterMap({ markers }) {
 
 function getOverpassSportFilter(sportKey) {
   const filters = {
-    fotbal: ['"sport"="soccer"', '"sport"="football"', '"sport"="futsal"'],
     football: ['"sport"="soccer"', '"sport"="football"'],
-    baschet: ['"sport"="basketball"', '"sport"="basketball;volleyball"'],
     basketball: ['"sport"="basketball"'],
+    volleyball: ['"sport"="volleyball"', '"sport"="beachvolleyball"'],
   }
-  return filters[sportKey] ?? [`"sport"="${sportKey}"`]
+  return filters[sportKey] ?? ['"leisure"="pitch"']
 }
 
 async function fetchSportVenuesFromOverpass(sportKey) {
@@ -159,12 +154,12 @@ async function fetchSportVenuesFromOverpass(sportKey) {
   const filterBlocks = sportFilters
     .map(
       (filter) => `
-  node["leisure"="pitch"][${filter}](${BRASOV_BBOX});
-  way["leisure"="pitch"][${filter}](${BRASOV_BBOX});
-  node["leisure"="sports_centre"][${filter}](${BRASOV_BBOX});
-  way["leisure"="sports_centre"][${filter}](${BRASOV_BBOX});
-  node["leisure"="stadium"][${filter}](${BRASOV_BBOX});
-  way["leisure"="stadium"][${filter}](${BRASOV_BBOX});`,
+  node["leisure"="pitch"][${filter}]["name"](${BRASOV_BBOX});
+  way["leisure"="pitch"][${filter}]["name"](${BRASOV_BBOX});
+  node["leisure"="sports_centre"][${filter}]["name"](${BRASOV_BBOX});
+  way["leisure"="sports_centre"][${filter}]["name"](${BRASOV_BBOX});
+  node["leisure"="stadium"][${filter}]["name"](${BRASOV_BBOX});
+  way["leisure"="stadium"][${filter}]["name"](${BRASOV_BBOX});`,
     )
     .join('\n')
 
@@ -194,8 +189,10 @@ out center 25;
       if (lat == null || lon == null) {
         return null
       }
-      const name = element.tags?.name
-      const label = name ? `${name}, Brașov` : `Sports venue, Brașov`
+      if (!isReliableVenue(element.tags)) {
+        return null
+      }
+      const label = buildVenueLabel(element.tags)
       return {
         id: `osm-${element.type}-${element.id}`,
         lat: Number(lat),
@@ -220,4 +217,56 @@ function dedupeMarkers(markers) {
   }
 
   return result
+}
+
+function normalizeSportKey(rawSport) {
+  const key = (rawSport || '').trim().toLowerCase()
+  const aliases = {
+    fotbal: 'football',
+    football: 'football',
+    baschet: 'basketball',
+    basketball: 'basketball',
+    volei: 'volleyball',
+    volleyball: 'volleyball',
+  }
+  return aliases[key] ?? key
+}
+
+function buildVenueLabel(tags) {
+  const name = tags?.name?.trim()
+  const street = tags?.['addr:street']?.trim()
+  const houseNumber = tags?.['addr:housenumber']?.trim()
+  const suburb = tags?.['addr:suburb']?.trim() || tags?.suburb?.trim()
+
+  if (name && street && houseNumber) {
+    return `${name}, ${street} ${houseNumber}, Brașov`
+  }
+  if (name && street) {
+    return `${name}, ${street}, Brașov`
+  }
+  if (name && suburb) {
+    return `${name}, ${suburb}, Brașov`
+  }
+  if (name) {
+    return `${name}, Brașov`
+  }
+  if (street && houseNumber) {
+    return `${street} ${houseNumber}, Brașov`
+  }
+  if (street) {
+    return `${street}, Brașov`
+  }
+  if (suburb) {
+    return `${suburb}, Brașov`
+  }
+  return 'Sports venue, Brașov'
+}
+
+function isReliableVenue(tags) {
+  const name = tags?.name?.trim()
+  if (!name) {
+    return false
+  }
+  const leisure = (tags?.leisure || '').toLowerCase()
+  return leisure === 'pitch' || leisure === 'sports_centre' || leisure === 'stadium'
 }
