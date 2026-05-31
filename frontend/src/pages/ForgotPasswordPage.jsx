@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField.jsx'
 import { forgotPasswordConfirm, forgotPasswordInit } from '../sportlinkApi.js'
@@ -16,6 +16,14 @@ export default function ForgotPasswordPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const strength = getPasswordStrength(newPassword)
+
+  useEffect(() => {
+    if (!success) {
+      return
+    }
+    const timeoutId = window.setTimeout(() => setSuccess(''), 3000)
+    return () => window.clearTimeout(timeoutId)
+  }, [success])
 
   async function handleSendCode(event) {
     event.preventDefault()

@@ -3,9 +3,13 @@ const SPORT_LABELS = {
   BASKETBALL: 'Baschet',
   TENNIS: 'Tenis',
   VOLLEYBALL: 'Volei',
-  PADEL: 'Padel',
   RUNNING: 'Alergare',
   SWIMMING: 'Inot',
+  WORKOUT: 'Workout',
+  GYM: 'Gym',
+  CLIMBING: 'Climbing',
+  // Legacy labels kept for old stored users/lobbies.
+  PADEL: 'Padel',
   CYCLING: 'Ciclism',
 }
 
@@ -14,9 +18,13 @@ const SPORT_LABELS_EN = {
   BASKETBALL: 'Basketball',
   TENNIS: 'Tennis',
   VOLLEYBALL: 'Volleyball',
-  PADEL: 'Padel',
   RUNNING: 'Running',
   SWIMMING: 'Swimming',
+  WORKOUT: 'Workout',
+  GYM: 'Gym',
+  CLIMBING: 'Climbing',
+  // Legacy labels kept for old stored users/lobbies.
+  PADEL: 'Padel',
   CYCLING: 'Cycling',
 }
 

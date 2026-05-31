@@ -1,5 +1,6 @@
 const NAV_ITEMS = [
   { id: 'lobbies', label: 'Lobbies' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'discover-sports', label: 'Discover sports' },
   { id: 'communities', label: 'Communities' },
   { id: 'profile', label: 'Profile' },

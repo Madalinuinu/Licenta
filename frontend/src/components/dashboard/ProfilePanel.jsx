@@ -52,17 +52,34 @@ export default function ProfilePanel({ viewedUserId = null, onOpenOwnProfile }) 
     if (!targetUserId) {
       return
     }
+    setError('')
     if (isViewingOwnProfile) {
       setNewUsername(user?.username ?? '')
     }
     getUserProfile(targetUserId)
       .then(setProfile)
       .catch((loadError) => {
-        if (!isSessionExpiredError(loadError.message)) {
+        const message = loadError?.message ?? ''
+        const isPublicProfileRestriction =
+          !isViewingOwnProfile && message.toLowerCase().includes('you can only access your own account')
+
+        if (isPublicProfileRestriction) {
+          return
+        }
+
+        if (!isSessionExpiredError(message)) {
           setError(loadError.message)
         }
       })
   }, [targetUserId, isViewingOwnProfile, user?.username])
+
+  useEffect(() => {
+    if (!success) {
+      return
+    }
+    const timeoutId = window.setTimeout(() => setSuccess(''), 3000)
+    return () => window.clearTimeout(timeoutId)
+  }, [success])
 
   const canDelete = user && deleteConfirmUsername === user.username && deleteConfirmPassword.length >= 6
 

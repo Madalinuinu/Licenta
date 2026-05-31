@@ -149,7 +149,7 @@ export function forgotPasswordConfirm(payload) {
 }
 
 export function getSports() {
-  return request('/api/sports')
+  return request('/api/sports').then(sanitizeSportsCatalog)
 }
 
 export function getUserProfile(userId) {
@@ -214,6 +214,56 @@ export function getActiveLobbies({ sport = '', search = '', sort = 'date' } = {}
 
 export function getLobby(lobbyId) {
   return request(`/api/lobbies/${lobbyId}`)
+}
+
+const ALLOWED_SPORT_CODES = [
+  'FOOTBALL',
+  'BASKETBALL',
+  'TENNIS',
+  'VOLLEYBALL',
+  'RUNNING',
+  'SWIMMING',
+  'WORKOUT',
+  'GYM',
+  'CLIMBING',
+]
+
+const FALLBACK_SPORT_LABELS = {
+  FOOTBALL: 'Fotbal',
+  BASKETBALL: 'Baschet',
+  TENNIS: 'Tenis',
+  VOLLEYBALL: 'Volei',
+  RUNNING: 'Alergare',
+  SWIMMING: 'Inot',
+  WORKOUT: 'Workout',
+  GYM: 'Gym',
+  CLIMBING: 'Climbing',
+}
+
+function sanitizeSportsCatalog(sports) {
+  const byCode = new Map()
+
+  for (const item of Array.isArray(sports) ? sports : []) {
+    const code = String(item?.code ?? '').toUpperCase()
+    if (!ALLOWED_SPORT_CODES.includes(code)) {
+      continue
+    }
+    byCode.set(code, {
+      code,
+      displayName: item?.displayName || FALLBACK_SPORT_LABELS[code] || code,
+    })
+  }
+
+  for (const code of ALLOWED_SPORT_CODES) {
+    if (!byCode.has(code)) {
+      byCode.set(code, {
+        code,
+        displayName: FALLBACK_SPORT_LABELS[code] || code,
+      })
+    }
+  }
+
+  return Array.from(byCode.values())
 }
 
 export function updateLobby(lobbyId, payload) {

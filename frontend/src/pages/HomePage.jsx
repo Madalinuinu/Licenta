@@ -6,8 +6,11 @@ import CommunitiesPanel from '../components/dashboard/CommunitiesPanel.jsx'
 import DiscoverSportsPanel from '../components/dashboard/DiscoverSportsPanel.jsx'
 import FriendsPanel from '../components/dashboard/FriendsPanel.jsx'
 import LobbiesPanel from '../components/dashboard/LobbiesPanel.jsx'
+import NotificationsPanel from '../components/dashboard/NotificationsPanel.jsx'
 import ProfilePanel from '../components/dashboard/ProfilePanel.jsx'
 import LobbyDetailPanel from '../components/LobbyDetailPanel.jsx'
+import UserQuickProfileModal from '../components/UserQuickProfileModal.jsx'
+import LobbyInvitePopup from '../components/LobbyInvitePopup.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
   createLobby,
@@ -19,8 +22,14 @@ import {
 } from '../sportlinkApi.js'
 import { isSessionExpiredError } from '../utils/tokenUtils.js'
 import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+import {
+  declineLobbyInvite,
+  getPendingIncomingLobbyInvites,
+  markLobbyInviteAccepted,
+  subscribeLobbyInvitesUpdates,
+} from '../utils/lobbyInvitesStorage.js'
 
-const VALID_SECTIONS = new Set(['lobbies', 'discover-sports', 'communities', 'profile', 'friends'])
+const VALID_SECTIONS = new Set(['lobbies', 'notifications', 'discover-sports', 'communities', 'profile', 'friends'])
 
 export default function HomePage() {
   const location = useLocation()
@@ -40,8 +49,11 @@ export default function HomePage() {
   const [globalError, setGlobalError] = useState('')
   const [successMessage, setSuccessMessage] = useState(location.state?.successMessage ?? '')
   const [selectedLobbyId, setSelectedLobbyId] = useState(null)
+  const [quickProfileUserId, setQuickProfileUserId] = useState(null)
   const [chatLobbyId, setChatLobbyId] = useState(null)
   const [isSocialCollapsed, setIsSocialCollapsed] = useState(false)
+  const [inviteTick, setInviteTick] = useState(0)
+  const [hiddenInviteIds, setHiddenInviteIds] = useState([])
   const [filters, setFilters] = useState({
     sport: '',
     search: '',
@@ -50,6 +62,7 @@ export default function HomePage() {
   const [createLobbyForm, setCreateLobbyForm] = useState({
     sport: '',
     location: '',
+    locationPricing: '',
     dateTime: '',
     maxPlayers: 10,
   })
@@ -65,6 +78,17 @@ export default function HomePage() {
       (lobby) => lobby.hostId === user.userId || lobby.participantIds?.includes(user.userId),
     )
   }, [activeLobbies, user?.userId])
+
+  const pendingLobbyInvites = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return getPendingIncomingLobbyInvites(user.userId)
+  }, [inviteTick, user?.userId])
+
+  const activeInvitePopup = useMemo(() => {
+    return pendingLobbyInvites.find((invite) => !hiddenInviteIds.includes(invite.id)) ?? null
+  }, [pendingLobbyInvites, hiddenInviteIds])
 
   const refreshLobbies = useCallback(async () => {
     if (!user?.accessToken) {
@@ -91,6 +115,15 @@ export default function HomePage() {
   useEffect(() => {
     getSports().then(setAvailableSports).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (!user?.userId) {
+      return
+    }
+    setInviteTick((value) => value + 1)
+    const unsubscribe = subscribeLobbyInvitesUpdates(() => setInviteTick((value) => value + 1))
+    return unsubscribe
+  }, [user?.userId])
 
   useEffect(() => {
     refreshLobbies()
@@ -122,10 +155,21 @@ export default function HomePage() {
 
   useEffect(() => {
     const section = searchParams.get('section')
-    if (VALID_SECTIONS.has(section) && section !== activeSection) {
-      setActiveSection(section)
+    const nextSection = VALID_SECTIONS.has(section) ? section : 'lobbies'
+    setActiveSection((current) => (current === nextSection ? current : nextSection))
+  }, [searchParams])
+
+  useEffect(() => {
+    setHiddenInviteIds((current) => current.filter((id) => pendingLobbyInvites.some((invite) => invite.id === id)))
+  }, [pendingLobbyInvites])
+
+  useEffect(() => {
+    if (!successMessage) {
+      return
     }
-  }, [searchParams, activeSection])
+    const timeoutId = window.setTimeout(() => setSuccessMessage(''), 3000)
+    return () => window.clearTimeout(timeoutId)
+  }, [successMessage])
 
   function handleSelectSection(section) {
     setActiveSection(section)
@@ -138,11 +182,47 @@ export default function HomePage() {
 
   function handleOpenProfileUser(profileUserId) {
     setActiveSection('profile')
+    setQuickProfileUserId(null)
     if (profileUserId) {
       setSearchParams({ section: 'profile', profileUserId: String(profileUserId) })
     } else {
       setSearchParams({ section: 'profile' })
     }
+  }
+
+  function handleOpenUserCard(userId) {
+    if (!userId) {
+      return
+    }
+    if (user && userId === user.userId) {
+      handleOpenProfileUser(null)
+      return
+    }
+    setQuickProfileUserId(userId)
+  }
+
+  function handleMessageUser(targetUserId) {
+    if (!user?.userId || !targetUserId) {
+      return
+    }
+
+    const sharedLobby = (activeLobbies ?? []).find(
+      (lobby) =>
+        Array.isArray(lobby.participantIds) &&
+        lobby.participantIds.includes(user.userId) &&
+        lobby.participantIds.includes(targetUserId),
+    )
+
+    if (!sharedLobby) {
+      setGlobalError('You can message this player from a shared lobby chat.')
+      return
+    }
+
+    setGlobalError('')
+    setSuccessMessage('Shared lobby opened. You can message in lobby chat.')
+    setActiveSection('lobbies')
+    setSelectedLobbyId(sharedLobby.id)
+    setQuickProfileUserId(null)
   }
 
   function updateFilter(field, value) {
@@ -151,6 +231,30 @@ export default function HomePage() {
 
   function updateForm(field, value) {
     setCreateLobbyForm((current) => ({ ...current, [field]: value }))
+  }
+
+  function resetCreateLobbyForm() {
+    setCreateLobbyForm({
+      sport: '',
+      location: '',
+      locationPricing: '',
+      dateTime: '',
+      maxPlayers: 10,
+    })
+  }
+
+  function handleCloseCreateLobby() {
+    resetCreateLobbyForm()
+    setIsCreateLobbyOpen(false)
+  }
+
+  function handleToggleCreateLobby() {
+    if (isCreateLobbyOpen) {
+      setIsCreateLobbyOpen(false)
+      return
+    }
+    resetCreateLobbyForm()
+    setIsCreateLobbyOpen(true)
   }
 
   function handleOpenChat(lobbyId) {
@@ -183,12 +287,7 @@ export default function HomePage() {
         maxPlayers: Number(createLobbyForm.maxPlayers),
       })
       setSuccessMessage('Lobby created successfully.')
-      setCreateLobbyForm({
-        sport: '',
-        location: '',
-        dateTime: '',
-        maxPlayers: 10,
-      })
+      resetCreateLobbyForm()
       setIsCreateLobbyOpen(false)
       await refreshLobbies()
     } catch (error) {
@@ -249,10 +348,66 @@ export default function HomePage() {
     refreshLobbies()
   }
 
+  async function handleAcceptLobbyInvite(invite) {
+    if (!invite || !user?.userId) {
+      return
+    }
+
+    setGlobalError('')
+    setSuccessMessage('')
+    try {
+      await joinLobby(invite.lobbyId, user.userId)
+      markLobbyInviteAccepted({ inviteId: invite.id, receiverId: user.userId })
+      setSuccessMessage('Invite accepted. You joined the lobby.')
+      setHiddenInviteIds((current) => current.filter((id) => id !== invite.id))
+      await refreshLobbies()
+    } catch (error) {
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
+    }
+  }
+
+  function handleDeclineLobbyInvite(invite) {
+    if (!invite || !user?.userId) {
+      return
+    }
+    declineLobbyInvite({ inviteId: invite.id, receiverId: user.userId })
+    setSuccessMessage('Lobby invite declined.')
+    setHiddenInviteIds((current) => current.filter((id) => id !== invite.id))
+  }
+
+  function handleViewLobbyFromInvite(invite) {
+    if (!invite?.lobbyId) {
+      return
+    }
+    setHiddenInviteIds((current) => (current.includes(invite.id) ? current : [...current, invite.id]))
+    setActiveSection('lobbies')
+    setSearchParams({})
+    setSelectedLobbyId(invite.lobbyId)
+    setQuickProfileUserId(null)
+  }
+
+  function handleDismissInvitePopup(inviteId) {
+    if (!inviteId) {
+      return
+    }
+    setHiddenInviteIds((current) => (current.includes(inviteId) ? current : [...current, inviteId]))
+  }
+
   let mainContent
   if (activeSection === 'profile') {
     const profileUserId = searchParams.get('profileUserId')
     mainContent = <ProfilePanel viewedUserId={profileUserId} onOpenOwnProfile={() => handleOpenProfileUser(null)} />
+  } else if (activeSection === 'notifications') {
+    mainContent = (
+      <NotificationsPanel
+        invites={pendingLobbyInvites}
+        onViewLobby={handleViewLobbyFromInvite}
+        onAccept={handleAcceptLobbyInvite}
+        onDecline={handleDeclineLobbyInvite}
+      />
+    )
   } else if (activeSection === 'discover-sports') {
     mainContent = <DiscoverSportsPanel />
   } else if (activeSection === 'communities') {
@@ -267,7 +422,7 @@ export default function HomePage() {
         fullPage
         onClose={() => setSelectedLobbyId(null)}
         onChanged={handleDetailChanged}
-        onOpenUserProfile={handleOpenProfileUser}
+        onOpenUserProfile={handleOpenUserCard}
       />
     )
   } else {
@@ -280,8 +435,8 @@ export default function HomePage() {
         onUpdateForm={updateForm}
         onCreateLobby={handleCreateLobby}
         isCreateLobbyOpen={isCreateLobbyOpen}
-        onToggleCreateLobby={() => setIsCreateLobbyOpen((current) => !current)}
-        onCloseCreateLobby={() => setIsCreateLobbyOpen(false)}
+        onToggleCreateLobby={handleToggleCreateLobby}
+        onCloseCreateLobby={handleCloseCreateLobby}
         filters={filters}
         onUpdateFilter={updateFilter}
         activeLobbies={activeLobbies}
@@ -290,7 +445,7 @@ export default function HomePage() {
         onJoin={handleJoin}
         onLeave={handleLeave}
         onOpenChat={handleOpenChat}
-        onOpenUserProfile={handleOpenProfileUser}
+        onOpenUserProfile={handleOpenUserCard}
       />
     )
   }
@@ -316,7 +471,7 @@ export default function HomePage() {
         activeLobbies={activeLobbies}
         chatLobbyId={chatLobbyId}
         onOpenProfile={() => handleOpenProfileUser(null)}
-        onOpenUserProfile={handleOpenProfileUser}
+        onOpenUserProfile={handleOpenUserCard}
         onToggleChat={handleOpenChat}
         onOpenLobby={(lobbyId) => {
           handleSelectSection('lobbies')
@@ -327,6 +482,27 @@ export default function HomePage() {
         isCollapsed={isSocialCollapsed}
         onToggleCollapsed={() => setIsSocialCollapsed((value) => !value)}
       />
+
+      {quickProfileUserId && (
+        <UserQuickProfileModal
+          user={user}
+          targetUserId={quickProfileUserId}
+          activeLobbies={activeLobbies}
+          onClose={() => setQuickProfileUserId(null)}
+          onOpenOwnProfile={() => handleOpenProfileUser(null)}
+          onMessage={handleMessageUser}
+        />
+      )}
+
+      {activeInvitePopup && (
+        <LobbyInvitePopup
+          invite={activeInvitePopup}
+          onDismiss={handleDismissInvitePopup}
+          onViewLobby={handleViewLobbyFromInvite}
+          onAccept={handleAcceptLobbyInvite}
+          onDecline={handleDeclineLobbyInvite}
+        />
+      )}
     </div>
   )
 }

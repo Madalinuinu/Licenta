@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { lobbyMatchesPreferences } from '../../utils/sportLabels.js'
-import LocationMapPicker from './LocationMapPicker.jsx'
+import { classifyVenuePricingFromLocation, getVenuePricingLabel, VENUE_PRICING } from '../../utils/venuePricing.js'
+import LocationMapPicker, { CURATED_BRASOV_VENUES } from './LocationMapPicker.jsx'
 
 export default function LobbiesPanel({
   user,
@@ -54,6 +55,47 @@ export default function LobbiesPanel({
     return timeOptions.filter((time) => time >= currentTime)
   }, [datePart, timeOptions, todayDateValue])
 
+  const locationSuggestions = useMemo(() => {
+    const selectedSportKey = toSportKey(filters.sport)
+    const values = new Set()
+
+    for (const [sportKey, locations] of Object.entries(CURATED_BRASOV_VENUES)) {
+      if (selectedSportKey && sportKey !== selectedSportKey) {
+        continue
+      }
+      for (const item of locations ?? []) {
+        if (item?.label) {
+          values.add(item.label)
+        }
+      }
+    }
+
+    for (const lobby of activeLobbies ?? []) {
+      if (!lobby?.location) continue
+      if (selectedSportKey) {
+        const lobbySportKey = toSportKey(lobby.sport)
+        if (lobbySportKey !== selectedSportKey) {
+          continue
+        }
+      }
+      values.add(lobby.location)
+    }
+
+    return Array.from(values).sort((a, b) => a.localeCompare(b))
+  }, [activeLobbies, filters.sport])
+
+  const locationAutocompleteOptions = useMemo(() => {
+    const term = filters.search.trim().toLowerCase()
+    return locationSuggestions
+      .filter((location) => (term ? location.toLowerCase().includes(term) : true))
+      .slice(0, 25)
+  }, [locationSuggestions, filters.search])
+
+  const visibleLobbies = useMemo(
+    () => (activeLobbies ?? []).filter((lobby) => (lobby?.availableSpots ?? 0) > 0),
+    [activeLobbies],
+  )
+
   useEffect(() => {
     const nextDate = createLobbyForm.dateTime?.slice(0, 10)
     const nextTime = createLobbyForm.dateTime?.slice(11, 16)
@@ -103,11 +145,29 @@ export default function LobbiesPanel({
     setIsMapVisible(false)
   }
 
+  function handleSportChange(nextSport) {
+    const previousSport = (createLobbyForm.sport ?? '').trim().toLowerCase()
+    const normalizedNextSport = (nextSport ?? '').trim().toLowerCase()
+    const sportChanged = previousSport !== normalizedNextSport
+
+    onUpdateForm('sport', nextSport)
+    if (sportChanged) {
+      onUpdateForm('location', '')
+      onUpdateForm('locationPricing', '')
+      closeMapPreview()
+    }
+  }
+
+  function handleSportFilterChange(nextSport) {
+    onUpdateFilter('sport', nextSport)
+    onUpdateFilter('search', '')
+  }
+
   return (
     <div className="dashboard-panel">
       <header className="dashboard-panel__header">
         <h2>Lobbies</h2>
-        <p className="dashboard-panel__subtitle">Discover sports sessions and join or host a game.</p>
+        <p className="dashboard-panel__subtitle">Join a lobby or host one.</p>
         <button type="button" className="dashboard-create-toggle" onClick={onToggleCreateLobby}>
           New lobby
         </button>
@@ -133,11 +193,13 @@ export default function LobbiesPanel({
                 <span>Sport</span>
                 <select
                   value={normalizeSportLabelToEnglish(createLobbyForm.sport)}
-                  onChange={(event) => onUpdateForm('sport', event.target.value)}
+                  onChange={(event) => handleSportChange(event.target.value)}
                   required
                   disabled={!canCreateLobby}
                 >
-                  <option value="">Choose sport</option>
+                  <option value="" disabled hidden>
+                    Choose sport
+                  </option>
                   {normalizedSports.map((sport) => (
                     <option key={sport.code} value={sport.displayName}>
                       {sport.displayName}
@@ -151,22 +213,33 @@ export default function LobbiesPanel({
                   <input
                     type="text"
                     className="dashboard-location-input"
-                    placeholder="Type location"
+                    placeholder={createLobbyForm.sport ? 'Type location' : 'Choose sport first'}
                     value={createLobbyForm.location}
-                    onChange={(event) => onUpdateForm('location', event.target.value)}
+                    onChange={(event) => {
+                      onUpdateForm('location', event.target.value)
+                      onUpdateForm('locationPricing', '')
+                    }}
                     required
-                    disabled={!canCreateLobby}
+                    disabled={!canCreateLobby || !createLobbyForm.sport}
                   />
                   <button
                     type="button"
                     className={`dashboard-location-icon-btn ${isMapVisible ? 'is-active' : ''}`}
                     onClick={toggleMapPreview}
-                    disabled={!canCreateLobby}
+                    disabled={!canCreateLobby || !createLobbyForm.sport}
                     aria-label="Open location map"
                     aria-pressed={isMapVisible}
                     title="Open map"
                   />
                 </div>
+                {createLobbyForm.location && (
+                  <small className="dashboard-location-pricing-hint">
+                    Location type:{' '}
+                    {getVenuePricingLabel(
+                      createLobbyForm.locationPricing || classifyVenuePricingFromLocation(createLobbyForm.location),
+                    )}
+                  </small>
+                )}
               </label>
               <div className="dashboard-lobby-field dashboard-lobby-field--datetime">
                 <div className="dashboard-datetime-picker">
@@ -252,8 +325,9 @@ export default function LobbiesPanel({
                   <LocationMapPicker
                     sport={createLobbyForm.sport}
                     locationQuery={createLobbyForm.location}
-                    onMarkerSelect={(selectedLocation) => {
-                      onUpdateForm('location', selectedLocation)
+                    onMarkerSelect={(selectedMarker) => {
+                      onUpdateForm('location', selectedMarker.label)
+                      onUpdateForm('locationPricing', selectedMarker.venuePricing ?? '')
                       closeMapPreview()
                     }}
                   />
@@ -267,21 +341,21 @@ export default function LobbiesPanel({
       <section className="card">
         <div className="section-header">
           <h3>Active lobbies</h3>
-          <button type="button" className="button-secondary" onClick={onRefresh} disabled={isLoadingLobbies}>
-            {isLoadingLobbies ? 'Refreshing...' : 'Refresh'}
-          </button>
+          <button
+            type="button"
+            className={`dashboard-refresh-icon-btn ${isLoadingLobbies ? 'is-loading' : ''}`}
+            onClick={onRefresh}
+            disabled={isLoadingLobbies}
+            aria-label={isLoadingLobbies ? 'Refreshing lobbies' : 'Refresh lobbies'}
+            title={isLoadingLobbies ? 'Refreshing...' : 'Refresh'}
+          />
         </div>
 
         <div className="lobby-filters form dashboard-lobby-filters">
-          <input
-            type="search"
-            placeholder="Search location"
-            value={filters.search}
-            onChange={(event) => onUpdateFilter('search', event.target.value)}
-          />
           <select
+            className="dashboard-lobby-filters__select"
             value={normalizeSportLabelToEnglish(filters.sport)}
-            onChange={(event) => onUpdateFilter('sport', event.target.value)}
+            onChange={(event) => handleSportFilterChange(event.target.value)}
           >
             <option value="">All sports</option>
             {normalizedSports.map((sport) => (
@@ -290,29 +364,50 @@ export default function LobbiesPanel({
               </option>
             ))}
           </select>
-          <select value={filters.sort} onChange={(event) => onUpdateFilter('sort', event.target.value)}>
+          <input
+            type="search"
+            list="dashboard-location-suggestions"
+            placeholder={filters.sport ? 'Search location' : 'Select sport first'}
+            value={filters.search}
+            onChange={(event) => onUpdateFilter('search', event.target.value)}
+            disabled={!filters.sport}
+          />
+          <datalist id="dashboard-location-suggestions">
+            {locationAutocompleteOptions.map((locationName) => (
+              <option key={locationName} value={locationName} />
+            ))}
+          </datalist>
+          <select
+            className="dashboard-lobby-filters__select"
+            value={filters.sort}
+            onChange={(event) => onUpdateFilter('sort', event.target.value)}
+          >
             <option value="date">Sort: date</option>
             <option value="spots">Sort: open spots</option>
             <option value="recommended">Sort: recommended</option>
           </select>
         </div>
 
-        {activeLobbies.length === 0 && !isLoadingLobbies && (
+        {visibleLobbies.length === 0 && !isLoadingLobbies && (
           <p className="dashboard-panel__empty">No lobbies match your filters.</p>
         )}
 
         <ul className="lobby-list">
-          {activeLobbies.map((lobby) => {
+          {visibleLobbies.map((lobby) => {
             const isParticipant = user ? lobby.participantIds.includes(user.userId) : false
             const isHost = user && lobby.hostId === user.userId
             const isRecommended =
               lobby.recommended ?? lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
+            const venuePricing = classifyVenuePricingFromLocation(lobby.location)
 
             return (
               <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
                 <div>
                   <h4>
                     {lobby.sport} — {lobby.location}
+                    <span className={`badge ${venuePricing === VENUE_PRICING.PAID ? 'badge-paid' : 'badge-free'}`}>
+                      {getVenuePricingLabel(venuePricing)}
+                    </span>
                     {isHost && <span className="badge badge-host">Host</span>}
                     {isRecommended && <span className="badge">Recommended</span>}
                   </h4>
@@ -432,18 +527,38 @@ function normalizeSportLabelToEnglish(label) {
     tennis: 'Tennis',
     handbal: 'Handball',
     handball: 'Handball',
-    padel: 'Padel',
     rugby: 'Rugby',
     badminton: 'Badminton',
     squash: 'Squash',
     alergare: 'Running',
     running: 'Running',
-    ciclism: 'Cycling',
-    cycling: 'Cycling',
     inot: 'Swimming',
     înot: 'Swimming',
     swimming: 'Swimming',
+    workout: 'Workout',
+    gym: 'Gym',
+    climbing: 'Climbing',
+    catarare: 'Climbing',
+    cățărare: 'Climbing',
+    escalada: 'Climbing',
+    escaladă: 'Climbing',
   }
 
   return map[value] ?? label
+}
+
+function toSportKey(label) {
+  const normalized = normalizeSportLabelToEnglish(label).trim().toLowerCase()
+  const keyMap = {
+    football: 'football',
+    basketball: 'basketball',
+    volleyball: 'volleyball',
+    tennis: 'tennis',
+    running: 'running',
+    swimming: 'swimming',
+    workout: 'workout',
+    gym: 'gym',
+    climbing: 'climbing',
+  }
+  return keyMap[normalized] ?? ''
 }

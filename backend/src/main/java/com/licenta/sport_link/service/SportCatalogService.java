@@ -11,6 +11,7 @@ public class SportCatalogService {
 
     public List<SportOptionResponse> getAllSports() {
         return Arrays.stream(Sport.values())
+                .filter(Sport::isSelectable)
                 .map(SportOptionResponse::from)
                 .toList();
     }

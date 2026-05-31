@@ -21,6 +21,7 @@ import {
   subscribeLobbyChatUpdates,
 } from '../utils/lobbyChatStorage.js'
 import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+import { classifyVenuePricingFromLocation, getVenuePricingLabel } from '../utils/venuePricing.js'
 
 export default function LobbyDetailPanel({
   lobbyId,
@@ -36,6 +37,7 @@ export default function LobbyDetailPanel({
   const [isLoading, setIsLoading] = useState(true)
   const [isBusy, setIsBusy] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
+  const [isParticipantsExpanded, setIsParticipantsExpanded] = useState(false)
   const [editForm, setEditForm] = useState({ location: '', dateTime: '' })
   const [chatText, setChatText] = useState('')
 
@@ -61,6 +63,14 @@ export default function LobbyDetailPanel({
   useEffect(() => {
     setChatText('')
   }, [lobbyId])
+
+  useEffect(() => {
+    if (!success) {
+      return
+    }
+    const timeoutId = window.setTimeout(() => setSuccess(''), 3000)
+    return () => window.clearTimeout(timeoutId)
+  }, [success])
 
   async function loadLobby() {
     setIsLoading(true)
@@ -233,6 +243,7 @@ export default function LobbyDetailPanel({
   }
 
   const chatMessages = getLobbyMessages(lobbyId)
+  const venuePricing = classifyVenuePricingFromLocation(lobby.location)
 
   return (
     <div className={containerClassName} {...containerProps}>
@@ -265,6 +276,9 @@ export default function LobbyDetailPanel({
           <p>
             <strong>Start:</strong> {new Date(lobby.dateTime).toLocaleString('en-GB')}
           </p>
+          <p>
+            <strong>Venue type:</strong> {getVenuePricingLabel(venuePricing)}
+          </p>
           <div className="lobby-detail-meta-row">
             <p>
               <strong>Spots:</strong> {lobby.participantCount}/{lobby.maxPlayers} (
@@ -295,6 +309,118 @@ export default function LobbyDetailPanel({
           </p>
           {hasStarted && <p className="message error">This lobby has already started.</p>}
         </div>
+
+        <section className="lobby-participants-section">
+          <button
+            type="button"
+            className="lobby-participants-toggle"
+            onClick={() => setIsParticipantsExpanded((current) => !current)}
+            aria-expanded={isParticipantsExpanded}
+          >
+            <span className="lobby-participants-toggle__label">
+              <h3>Participants ({lobby.participants?.length ?? 0})</h3>
+              <span className={`dashboard-social__section-arrow ${isParticipantsExpanded ? 'is-open' : ''}`}>▾</span>
+            </span>
+          </button>
+          {isParticipantsExpanded && (
+            <ul className="lobby-participants-list">
+              {getSortedParticipants(lobby.participants ?? [], user?.userId).map((participant) => {
+                const youId = user?.userId
+                const isYou = Boolean(youId && participant.userId === youId)
+                const canKick = Boolean(isHost && !participant.host && !hasStarted)
+
+                const relation = user
+                  ? getPendingRelationship({ currentUserId: user.userId, otherUserId: participant.userId })
+                  : { isFriend: false, incomingPending: false, outgoingPending: false }
+
+                const canShowFriendActions = Boolean(user && participant.userId !== user.userId)
+
+                return (
+                  <li key={participant.userId} className="lobby-participant-row">
+                    <div className="lobby-participant-card">
+                      <div>
+                        <button
+                          type="button"
+                          className="username-link-btn username-link-btn--strong"
+                          onClick={() => onOpenUserProfile?.(participant.userId)}
+                          disabled={!participant.userId}
+                        >
+                          @{participant.username}
+                        </button>
+                        {isYou && <span className="badge badge-you">You</span>}
+                        {!isYou && participant.host && <span className="badge badge-host">Host</span>}
+                        {canShowFriendActions && relation.isFriend && <span className="badge">Friend</span>}
+                      </div>
+
+                      <div className="lobby-participant-actions">
+                        {canShowFriendActions && relation.incomingPending && (
+                          <div className="friend-request-accept">
+                            <button
+                              type="button"
+                              className="button-secondary button-small"
+                              disabled={isBusy}
+                              onClick={() =>
+                                acceptFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                              }
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              className="button-danger button-small"
+                              disabled={isBusy}
+                              onClick={() =>
+                                declineFriendRequest({ senderId: participant.userId, receiverId: user.userId })
+                              }
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
+
+                        {canShowFriendActions && relation.outgoingPending && (
+                          <span className="badge badge-muted">Requested</span>
+                        )}
+
+                        {canShowFriendActions &&
+                          !relation.isFriend &&
+                          !relation.incomingPending &&
+                          !relation.outgoingPending && (
+                            <button
+                              type="button"
+                              className="friend-request-btn"
+                              disabled={isBusy}
+                              aria-label={`Send friend request to ${participant.username}`}
+                              onClick={() => {
+                                sendFriendRequest({
+                                  senderId: user.userId,
+                                  senderUsername: user.username,
+                                  receiverId: participant.userId,
+                                  receiverUsername: participant.username,
+                                })
+                              }}
+                            >
+                              <EnvelopeIcon />
+                            </button>
+                          )}
+                      </div>
+                    </div>
+                    {canKick && (
+                      <button
+                        type="button"
+                        className="button-danger button-small lobby-kick-btn"
+                        disabled={isBusy}
+                        onClick={() => handleKick(participant.userId, participant.username)}
+                      >
+                        Kick
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
 
         {isParticipant && (
           <section className="dashboard-social__chat">
@@ -335,106 +461,6 @@ export default function LobbyDetailPanel({
             </form>
           </section>
         )}
-
-        <section className="lobby-participants-section">
-          <h3>Participants ({lobby.participants?.length ?? 0})</h3>
-          <ul className="lobby-participants-list">
-            {getSortedParticipants(lobby.participants ?? [], user?.userId).map((participant) => {
-              const youId = user?.userId
-              const isYou = Boolean(youId && participant.userId === youId)
-              const canKick = Boolean(isHost && !participant.host && !hasStarted)
-
-              const relation = user
-                ? getPendingRelationship({ currentUserId: user.userId, otherUserId: participant.userId })
-                : { isFriend: false, incomingPending: false, outgoingPending: false }
-
-              const canShowFriendActions = Boolean(user && participant.userId !== user.userId)
-
-              return (
-                <li key={participant.userId} className="lobby-participant-row">
-                  <div className="lobby-participant-card">
-                    <div>
-                    <button
-                      type="button"
-                      className="username-link-btn username-link-btn--strong"
-                      onClick={() => onOpenUserProfile?.(participant.userId)}
-                      disabled={!participant.userId}
-                    >
-                      @{participant.username}
-                    </button>
-                      {isYou && <span className="badge badge-you">You</span>}
-                      {!isYou && participant.host && <span className="badge badge-host">Host</span>}
-                      {canShowFriendActions && relation.isFriend && <span className="badge">Friend</span>}
-                    </div>
-
-                    <div className="lobby-participant-actions">
-                      {canShowFriendActions && relation.incomingPending && (
-                        <div className="friend-request-accept">
-                          <button
-                            type="button"
-                            className="button-secondary button-small"
-                            disabled={isBusy}
-                            onClick={() =>
-                              acceptFriendRequest({ senderId: participant.userId, receiverId: user.userId })
-                            }
-                          >
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            className="button-danger button-small"
-                            disabled={isBusy}
-                            onClick={() =>
-                              declineFriendRequest({ senderId: participant.userId, receiverId: user.userId })
-                            }
-                          >
-                            Decline
-                          </button>
-                        </div>
-                      )}
-
-                      {canShowFriendActions && relation.outgoingPending && (
-                        <span className="badge badge-muted">Requested</span>
-                      )}
-
-                      {canShowFriendActions &&
-                        !relation.isFriend &&
-                        !relation.incomingPending &&
-                        !relation.outgoingPending && (
-                          <button
-                            type="button"
-                            className="friend-request-btn"
-                            disabled={isBusy}
-                            aria-label={`Send friend request to ${participant.username}`}
-                            onClick={() => {
-                              sendFriendRequest({
-                                senderId: user.userId,
-                                senderUsername: user.username,
-                                receiverId: participant.userId,
-                                receiverUsername: participant.username,
-                              })
-                            }}
-                          >
-                            <EnvelopeIcon />
-                          </button>
-                        )}
-                    </div>
-                  </div>
-                  {canKick && (
-                    <button
-                      type="button"
-                      className="button-danger button-small lobby-kick-btn"
-                      disabled={isBusy}
-                      onClick={() => handleKick(participant.userId, participant.username)}
-                    >
-                      Kick
-                    </button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </section>
 
         {isHost && !hasStarted && (
           <section className="lobby-host-actions">
@@ -492,16 +518,14 @@ export default function LobbyDetailPanel({
         )}
 
         <div className="lobby-detail-actions">
-          {isParticipant && (
-            <button
-              type="button"
-              className="button-small lobby-detail-btn lobby-detail-btn--leave"
-              onClick={handleLeave}
-              disabled={isBusy}
-            >
-              Leave
-            </button>
-          )}
+          <button
+            type="button"
+            className="button-small lobby-detail-btn lobby-detail-btn--leave"
+            onClick={handleLeave}
+            disabled={isBusy || !isParticipant}
+          >
+            Leave
+          </button>
         </div>
       </div>
     </div>
