@@ -207,9 +207,9 @@ export default function LobbyDetailPanel({
     if (!lobby?.location) {
       return
     }
-    const query = `${lobby.location} ${lobby.sport ?? ''}`.trim()
+    const mapsUrl = buildGoogleMapsLocationUrl(lobby.location, lobby.locationLat, lobby.locationLon, lobby.sport)
     window.open(
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+      mapsUrl,
       '_blank',
       'noopener,noreferrer',
     )
@@ -274,7 +274,7 @@ export default function LobbyDetailPanel({
 
         <div className="lobby-detail-meta">
           <p>
-            <strong>Start:</strong> {new Date(lobby.dateTime).toLocaleString('en-GB')}
+            <strong>Start:</strong> {formatLobbyDateTime(lobby.dateTime)}
           </p>
           <p>
             <strong>Venue type:</strong> {getVenuePricingLabel(venuePricing)}
@@ -545,6 +545,16 @@ function formatForBackendDateTime(dateTimeValue) {
   return dateTimeValue.length === 16 ? `${dateTimeValue}:00` : dateTimeValue
 }
 
+function formatLobbyDateTime(value) {
+  return new Date(value).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function getSortedParticipants(participants, currentUserId) {
   if (!Array.isArray(participants) || participants.length === 0 || !currentUserId) {
     return participants
@@ -558,6 +568,14 @@ function getSortedParticipants(participants, currentUserId) {
 
   // Requirement: you first, then host, then other participants.
   return [...you, ...host, ...others]
+}
+
+function buildGoogleMapsLocationUrl(location, lat, lon, sport) {
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lon}`)}`
+  }
+  const query = `${location || ''} ${sport || ''}`.trim()
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
 }
 
 function EnvelopeIcon() {

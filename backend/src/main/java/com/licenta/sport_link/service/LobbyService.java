@@ -53,6 +53,8 @@ public class LobbyService {
         Lobby lobby = new Lobby();
         lobby.setSport(request.sport().trim());
         lobby.setLocation(request.location().trim());
+        lobby.setLocationLat(request.locationLat());
+        lobby.setLocationLon(request.locationLon());
         lobby.setDateTime(request.dateTime());
         lobby.setMaxPlayers(request.maxPlayers());
         lobby.setCreator(creator);
@@ -99,7 +101,18 @@ public class LobbyService {
         assertIsHost(lobby, hostUserId);
         ensureLobbyNotStarted(lobby);
 
-        lobby.setLocation(request.location().trim());
+        String nextLocation = request.location().trim();
+        String previousLocation = lobby.getLocation();
+        boolean locationChanged = !nextLocation.equals(previousLocation);
+
+        lobby.setLocation(nextLocation);
+        if (request.locationLat() != null && request.locationLon() != null) {
+            lobby.setLocationLat(request.locationLat());
+            lobby.setLocationLon(request.locationLon());
+        } else if (locationChanged) {
+            lobby.setLocationLat(null);
+            lobby.setLocationLon(null);
+        }
         lobby.setDateTime(request.dateTime());
 
         Lobby saved = lobbyRepository.save(lobby);

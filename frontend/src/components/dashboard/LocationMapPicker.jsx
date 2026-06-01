@@ -176,7 +176,7 @@ export const CURATED_BRASOV_VENUES = {
   ],
 }
 
-export default function LocationMapPicker({ sport, locationQuery, onMarkerSelect }) {
+export default function LocationMapPicker({ sport, locationQuery, onMarkerSelect, hideMeta = false }) {
   const [markers, setMarkers] = useState([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -208,7 +208,14 @@ export default function LocationMapPicker({ sport, locationQuery, onMarkerSelect
     let cancelled = false
 
     async function loadMarkers() {
-      setIsLoading(true)
+      // Show curated locations immediately, then enrich with Overpass in background.
+      const curatedNow = dedupeMarkers(curatedMarkers)
+      if (curatedNow.length > 0) {
+        setMarkers(curatedNow)
+        setIsLoading(false)
+      } else {
+        setIsLoading(true)
+      }
       setError('')
       try {
         const fromOverpass = await fetchSportVenuesFromOverpass(sportKey)
@@ -263,17 +270,16 @@ export default function LocationMapPicker({ sport, locationQuery, onMarkerSelect
           />
         ))}
       </MapContainer>
-      {!selectedSport && <p className="dashboard-mini-map__meta">Select a sport to see locations on the map.</p>}
-      {selectedSport && isLoading && <p className="dashboard-mini-map__meta">Loading locations...</p>}
-      {selectedSport && !isLoading && !error && markers.length > 0 && (
-        <p className="dashboard-mini-map__meta">
-          Click a pin to auto-fill location. Red = free/public, Blue = paid (indoor/sala/balon).
-        </p>
+      {!hideMeta && !selectedSport && (
+        <p className="dashboard-mini-map__meta">Select a sport to see locations on the map.</p>
       )}
-      {selectedSport && !isLoading && !error && markers.length === 0 && (
+      {!hideMeta && selectedSport && isLoading && markers.length === 0 && (
+        <p className="dashboard-mini-map__meta">Loading locations...</p>
+      )}
+      {!hideMeta && selectedSport && !isLoading && !error && markers.length === 0 && (
         <p className="dashboard-mini-map__meta">No locations found for this sport in Brasov.</p>
       )}
-      {error && <p className="dashboard-mini-map__meta dashboard-mini-map__meta--error">{error}</p>}
+      {!hideMeta && error && <p className="dashboard-mini-map__meta dashboard-mini-map__meta--error">{error}</p>}
     </div>
   )
 }

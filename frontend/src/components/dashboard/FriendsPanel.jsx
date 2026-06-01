@@ -56,6 +56,10 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
 
   const suggestions = useMemo(() => {
     if (!user) return []
+    const term = query.trim().toLowerCase()
+    if (!term) {
+      return []
+    }
 
     const known = new Map()
     for (const u of listKnownUsers()) {
@@ -70,12 +74,30 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
       known.set(lobby.hostId, { id: lobby.hostId, username: lobby.hostUsername })
     }
 
-    const term = query.trim().toLowerCase()
-    const all = Array.from(known.values()).filter((u) =>
-      term ? u.username.toLowerCase().includes(term) : true,
+    const friendIdSet = new Set(
+      friends
+        .map((friend) => friend.friendId)
+        .filter(Boolean)
+        .map((id) => String(id)),
     )
+    const friendUsernameSet = new Set(friends.map((friend) => friend.friendUsername.toLowerCase()))
+
+    const all = Array.from(known.values()).filter((candidate) => {
+      const candidateId = String(candidate.id)
+      const candidateUsername = candidate.username.toLowerCase()
+      if (!candidateUsername.includes(term)) {
+        return false
+      }
+      if (friendIdSet.has(candidateId)) {
+        return false
+      }
+      if (friendUsernameSet.has(candidateUsername)) {
+        return false
+      }
+      return true
+    })
     return all.sort((a, b) => a.username.localeCompare(b.username)).slice(0, 12)
-  }, [activeLobbies, query, user])
+  }, [activeLobbies, friends, query, user])
 
   return (
     <div className="dashboard-panel">
@@ -93,7 +115,7 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
           onChange={(event) => setQuery(event.target.value)}
         />
         <div className="friends-search-results">
-          {suggestions.length === 0 ? (
+          {!query.trim() ? null : suggestions.length === 0 ? (
             <p className="dashboard-panel__placeholder">No matching usernames found.</p>
           ) : (
             suggestions.map((candidate) => {

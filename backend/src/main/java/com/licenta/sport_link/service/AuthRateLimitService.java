@@ -14,7 +14,7 @@ public class AuthRateLimitService {
     private final Map<String, AttemptWindow> windows = new ConcurrentHashMap<>();
 
     public void checkLogin(HttpServletRequest request) {
-        check(request, "login", 5, 900);
+        check(request, "login", 12, 300);
     }
 
     public void checkRegister(HttpServletRequest request) {

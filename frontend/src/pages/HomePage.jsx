@@ -62,6 +62,8 @@ export default function HomePage() {
   const [createLobbyForm, setCreateLobbyForm] = useState({
     sport: '',
     location: '',
+    locationLat: null,
+    locationLon: null,
     locationPricing: '',
     dateTime: '',
     maxPlayers: 10,
@@ -237,6 +239,8 @@ export default function HomePage() {
     setCreateLobbyForm({
       sport: '',
       location: '',
+      locationLat: null,
+      locationLon: null,
       locationPricing: '',
       dateTime: '',
       maxPlayers: 10,
@@ -283,6 +287,8 @@ export default function HomePage() {
         creatorId: user.userId,
         sport: createLobbyForm.sport,
         location: createLobbyForm.location,
+        locationLat: createLobbyForm.locationLat,
+        locationLon: createLobbyForm.locationLon,
         dateTime: formatForBackendDateTime(createLobbyForm.dateTime),
         maxPlayers: Number(createLobbyForm.maxPlayers),
       })
@@ -402,6 +408,7 @@ export default function HomePage() {
   } else if (activeSection === 'notifications') {
     mainContent = (
       <NotificationsPanel
+        user={user}
         invites={pendingLobbyInvites}
         onViewLobby={handleViewLobbyFromInvite}
         onAccept={handleAcceptLobbyInvite}
@@ -409,9 +416,9 @@ export default function HomePage() {
       />
     )
   } else if (activeSection === 'discover-sports') {
-    mainContent = <DiscoverSportsPanel />
+    mainContent = <DiscoverSportsPanel availableSports={availableSports} />
   } else if (activeSection === 'communities') {
-    mainContent = <CommunitiesPanel />
+    mainContent = <CommunitiesPanel user={user} availableSports={availableSports} activeLobbies={activeLobbies} />
   } else if (activeSection === 'friends') {
     mainContent = <FriendsPanel user={user} profile={profile} activeLobbies={activeLobbies} />
   } else if (selectedLobbyId) {

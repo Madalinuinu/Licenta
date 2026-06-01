@@ -31,6 +31,12 @@ public class Lobby {
     @Column(nullable = false, length = 100)
     private String location;
 
+    @Column
+    private Double locationLat;
+
+    @Column
+    private Double locationLon;
+
     @Column(nullable = false)
     private LocalDateTime dateTime;
 
@@ -67,6 +73,22 @@ public class Lobby {
 
     public void setLocation(String location) {
         this.location = location;
+    }
+
+    public Double getLocationLat() {
+        return locationLat;
+    }
+
+    public void setLocationLat(Double locationLat) {
+        this.locationLat = locationLat;
+    }
+
+    public Double getLocationLon() {
+        return locationLon;
+    }
+
+    public void setLocationLon(Double locationLon) {
+        this.locationLon = locationLon;
     }
 
     public LocalDateTime getDateTime() {

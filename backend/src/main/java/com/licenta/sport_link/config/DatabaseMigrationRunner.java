@@ -27,6 +27,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         migrateVerificationCodesTable();
         migrateLobbyHostAndMemberships();
         migrateLobbyDropTitle();
+        migrateLobbyCheckpointCoordinates();
         log.info("Database schema migration check completed.");
     }
 
@@ -133,6 +134,15 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE lobbies DROP COLUMN IF EXISTS title");
         } catch (Exception exception) {
             log.debug("lobby title column drop: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateLobbyCheckpointCoordinates() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS location_lat DOUBLE PRECISION");
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS location_lon DOUBLE PRECISION");
+        } catch (Exception exception) {
+            log.debug("lobby checkpoint coordinates migration: {}", exception.getMessage());
         }
     }
 

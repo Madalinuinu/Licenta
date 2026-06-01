@@ -64,14 +64,19 @@ export default function UserQuickProfileModal({
     if (!user?.userId || !targetUserId) {
       return []
     }
+
+    const currentUserId = String(user.userId)
+    const targetId = String(targetUserId)
+
     return (activeLobbies ?? []).filter((lobby) => {
       if (!Array.isArray(lobby.participantIds)) {
         return false
       }
-      if (!lobby.participantIds.includes(user.userId)) {
+      const participantIdSet = new Set(lobby.participantIds.map((id) => String(id)))
+      if (!participantIdSet.has(currentUserId)) {
         return false
       }
-      if (lobby.participantIds.includes(targetUserId)) {
+      if (participantIdSet.has(targetId)) {
         return false
       }
       return lobby.availableSpots > 0

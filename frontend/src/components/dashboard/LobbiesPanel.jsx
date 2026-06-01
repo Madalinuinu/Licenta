@@ -91,10 +91,21 @@ export default function LobbiesPanel({
       .slice(0, 25)
   }, [locationSuggestions, filters.search])
 
-  const visibleLobbies = useMemo(
-    () => (activeLobbies ?? []).filter((lobby) => (lobby?.availableSpots ?? 0) > 0),
-    [activeLobbies],
-  )
+  const visibleLobbies = useMemo(() => {
+    const currentUserId = user?.userId
+    return (activeLobbies ?? []).filter((lobby) => {
+      const hasFreeSpots = (lobby?.availableSpots ?? 0) > 0
+      if (hasFreeSpots) {
+        return true
+      }
+      if (!currentUserId) {
+        return false
+      }
+      const isHost = lobby?.hostId === currentUserId
+      const isParticipant = Array.isArray(lobby?.participantIds) && lobby.participantIds.includes(currentUserId)
+      return isHost || isParticipant
+    })
+  }, [activeLobbies, user?.userId])
 
   useEffect(() => {
     const nextDate = createLobbyForm.dateTime?.slice(0, 10)
@@ -153,6 +164,8 @@ export default function LobbiesPanel({
     onUpdateForm('sport', nextSport)
     if (sportChanged) {
       onUpdateForm('location', '')
+      onUpdateForm('locationLat', null)
+      onUpdateForm('locationLon', null)
       onUpdateForm('locationPricing', '')
       closeMapPreview()
     }
@@ -217,6 +230,8 @@ export default function LobbiesPanel({
                     value={createLobbyForm.location}
                     onChange={(event) => {
                       onUpdateForm('location', event.target.value)
+                      onUpdateForm('locationLat', null)
+                      onUpdateForm('locationLon', null)
                       onUpdateForm('locationPricing', '')
                     }}
                     required
@@ -325,8 +340,11 @@ export default function LobbiesPanel({
                   <LocationMapPicker
                     sport={createLobbyForm.sport}
                     locationQuery={createLobbyForm.location}
+                    hideMeta
                     onMarkerSelect={(selectedMarker) => {
                       onUpdateForm('location', selectedMarker.label)
+                      onUpdateForm('locationLat', selectedMarker.lat ?? null)
+                      onUpdateForm('locationLon', selectedMarker.lon ?? null)
                       onUpdateForm('locationPricing', selectedMarker.venuePricing ?? '')
                       closeMapPreview()
                     }}
@@ -399,19 +417,30 @@ export default function LobbiesPanel({
             const isRecommended =
               lobby.recommended ?? lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
             const venuePricing = classifyVenuePricingFromLocation(lobby.location)
+            const mapsUrl = buildGoogleMapsLocationUrl(lobby.location, lobby.locationLat, lobby.locationLon, lobby.sport)
 
             return (
               <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
                 <div>
                   <h4>
-                    {lobby.sport} — {lobby.location}
+                    {lobby.sport} —{' '}
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="lobby-location-link"
+                      aria-label={`Open ${lobby.location} in Google Maps`}
+                      title="Open in Google Maps"
+                    >
+                      {lobby.location}
+                    </a>
                     <span className={`badge ${venuePricing === VENUE_PRICING.PAID ? 'badge-paid' : 'badge-free'}`}>
                       {getVenuePricingLabel(venuePricing)}
                     </span>
                     {isHost && <span className="badge badge-host">Host</span>}
                     {isRecommended && <span className="badge">Recommended</span>}
                   </h4>
-                  <p>Start: {new Date(lobby.dateTime).toLocaleString()}</p>
+                  <p>Start: {formatLobbyDateTime(lobby.dateTime)}</p>
                   <p>
                     Players: {lobby.participantCount}/{lobby.maxPlayers}
                   </p>
@@ -561,4 +590,22 @@ function toSportKey(label) {
     climbing: 'climbing',
   }
   return keyMap[normalized] ?? ''
+}
+
+function buildGoogleMapsLocationUrl(location, lat, lon, sport) {
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lon}`)}`
+  }
+  const query = `${location || ''} ${sport || ''}`.trim()
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+}
+
+function formatLobbyDateTime(value) {
+  return new Date(value).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }

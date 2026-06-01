@@ -8,6 +8,9 @@ import { loginUser } from '../sportlinkApi.js'
 import { consumeSessionExpiredFlag } from '../utils/tokenUtils.js'
 import { saveRegistrationDraft } from '../utils/userStorage.js'
 
+const LOGIN_LOCK_UNTIL_KEY = 'sportlink_login_lock_until'
+const LOGIN_LOCK_MS = 5 * 60 * 1000
+
 export default function SignInPage() {
   const navigate = useNavigate()
   const { login } = useAuth()
@@ -15,6 +18,8 @@ export default function SignInPage() {
   const [error, setError] = useState('')
   const [sessionNotice, setSessionNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [lockUntilMs, setLockUntilMs] = useState(() => getStoredLockUntil())
+  const [nowMs, setNowMs] = useState(Date.now())
   const googleButtonRef = useRef(null)
   const { googleClientId, mountGoogleButton } = useGoogleAuth({ rememberMe: form.rememberMe })
 
@@ -23,6 +28,30 @@ export default function SignInPage() {
       setSessionNotice('Sesiunea a expirat. Te rugam sa te autentifici din nou.')
     }
   }, [])
+
+  useEffect(() => {
+    if (!lockUntilMs) {
+      return undefined
+    }
+
+    const intervalId = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 1000)
+
+    return () => window.clearInterval(intervalId)
+  }, [lockUntilMs])
+
+  useEffect(() => {
+    if (!lockUntilMs) {
+      return
+    }
+    if (Date.now() >= lockUntilMs) {
+      clearLoginLock()
+      setLockUntilMs(null)
+      setNowMs(Date.now())
+      setError('')
+    }
+  }, [lockUntilMs, nowMs])
 
   const completeAuth = useCallback(
     async (response) => {
@@ -70,11 +99,20 @@ export default function SignInPage() {
   }, [googleClientId, mountGoogleButton, form.rememberMe])
 
   function updateField(field, value) {
+    if (sessionNotice) {
+      setSessionNotice('')
+    }
     setForm((current) => ({ ...current, [field]: value }))
   }
 
   async function handleLogin(event) {
     event.preventDefault()
+    if (isLocked(lockUntilMs)) {
+      return
+    }
+    if (sessionNotice) {
+      setSessionNotice('')
+    }
     setError('')
     setIsSubmitting(true)
 
@@ -86,16 +124,28 @@ export default function SignInPage() {
       })
       await completeAuth(response)
     } catch (loginError) {
-      const message = loginError.message.toLowerCase()
+      const rawMessage = loginError.message || ''
+      const message = rawMessage.toLowerCase()
+      if (message.includes('too many attempts')) {
+        const until = Date.now() + LOGIN_LOCK_MS
+        storeLoginLock(until)
+        setLockUntilMs(until)
+        setNowMs(Date.now())
+        setError('Prea multe incercari. Incearca din nou in 5 minute.')
+        return
+      }
       if (message.includes('email not verified')) {
         setError(`${loginError.message} Poti continua verificarea din pagina de inregistrare.`)
         return
       }
-      setError(loginError.message)
+      setError(rawMessage)
     } finally {
       setIsSubmitting(false)
     }
   }
+
+  const lockCountdown = getLockCountdown(lockUntilMs, nowMs)
+  const isLoginLocked = lockCountdown.totalSeconds > 0
 
   return (
     <div className="signin-card">
@@ -109,6 +159,11 @@ export default function SignInPage() {
 
       {sessionNotice && <p className="signin-card__message signin-card__message--error">{sessionNotice}</p>}
       {error && <p className="signin-card__message signin-card__message--error">{error}</p>}
+      {isLoginLocked && (
+        <p className="signin-card__message signin-card__message--error">
+          Reincearca in {lockCountdown.label}.
+        </p>
+      )}
 
       <div className="signin-card__social">
         {googleClientId ? (
@@ -168,8 +223,8 @@ export default function SignInPage() {
           Keep me signed in
         </label>
 
-        <button type="submit" className="signin-card__submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Signing in...' : 'Sign in'}
+        <button type="submit" className="signin-card__submit" disabled={isSubmitting || isLoginLocked}>
+          {isSubmitting ? 'Signing in...' : isLoginLocked ? `Try again in ${lockCountdown.label}` : 'Sign in'}
         </button>
 
         {error.toLowerCase().includes('email not verified') && (
@@ -180,4 +235,39 @@ export default function SignInPage() {
       </form>
     </div>
   )
+}
+
+function getStoredLockUntil() {
+  const raw = sessionStorage.getItem(LOGIN_LOCK_UNTIL_KEY)
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+    clearLoginLock()
+    return null
+  }
+  return parsed
+}
+
+function storeLoginLock(untilMs) {
+  sessionStorage.setItem(LOGIN_LOCK_UNTIL_KEY, String(untilMs))
+}
+
+function clearLoginLock() {
+  sessionStorage.removeItem(LOGIN_LOCK_UNTIL_KEY)
+}
+
+function isLocked(lockUntilMs) {
+  return Number.isFinite(lockUntilMs) && Date.now() < lockUntilMs
+}
+
+function getLockCountdown(lockUntilMs, nowMs) {
+  if (!Number.isFinite(lockUntilMs)) {
+    return { totalSeconds: 0, label: '00:00' }
+  }
+  const remainingSeconds = Math.max(0, Math.ceil((lockUntilMs - nowMs) / 1000))
+  const minutes = String(Math.floor(remainingSeconds / 60)).padStart(2, '0')
+  const seconds = String(remainingSeconds % 60).padStart(2, '0')
+  return {
+    totalSeconds: remainingSeconds,
+    label: `${minutes}:${seconds}`,
+  }
 }
