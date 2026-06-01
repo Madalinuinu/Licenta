@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,8 @@ public class LobbyService {
     public static final String SORT_DATE = "date";
     public static final String SORT_SPOTS = "spots";
     public static final String SORT_RECOMMENDED = "recommended";
+    public static final String VISIBILITY_FOR_ALL = "for-all";
+    public static final String VISIBILITY_COMMUNITY = "community";
 
     private final LobbyRepository lobbyRepository;
     private final LobbyMembershipRepository membershipRepository;
@@ -57,6 +60,15 @@ public class LobbyService {
         lobby.setLocationLon(request.locationLon());
         lobby.setDateTime(request.dateTime());
         lobby.setMaxPlayers(request.maxPlayers());
+        String normalizedVisibilityScope = normalizeVisibilityScope(request.visibilityScope());
+        lobby.setVisibilityScope(normalizedVisibilityScope);
+        if (VISIBILITY_COMMUNITY.equals(normalizedVisibilityScope)) {
+            lobby.setCommunityId(request.communityId().trim());
+            lobby.setCommunityName(request.communityName().trim());
+        } else {
+            lobby.setCommunityId(null);
+            lobby.setCommunityName(null);
+        }
         lobby.setCreator(creator);
         lobby.setHost(creator);
         addMember(lobby, creator, now);
@@ -66,12 +78,20 @@ public class LobbyService {
     }
 
     @Transactional(readOnly = true)
-    public List<LobbyResponse> getActiveLobbies(Long userId, String sport, String search, String sort) {
+    public List<LobbyResponse> getActiveLobbies(
+            Long userId,
+            String sport,
+            String search,
+            String sort,
+            Set<String> visibleCommunityIds
+    ) {
         Set<Sport> preferredSports = resolvePreferredSports(userId);
         String normalizedSort = normalizeSort(sort);
+        Set<String> normalizedCommunityIds = normalizeCommunityIds(visibleCommunityIds);
 
         return lobbyRepository.findActiveLobbiesWithParticipants(LocalDateTime.now()).stream()
                 .filter(lobby -> lobby.getParticipantCount() > 0)
+                .filter(lobby -> isVisibleForCommunities(lobby, normalizedCommunityIds))
                 .filter(lobby -> matchesSportFilter(lobby, sport))
                 .filter(lobby -> matchesSearchFilter(lobby, search))
                 .sorted(buildComparator(normalizedSort, preferredSports))
@@ -344,6 +364,16 @@ public class LobbyService {
         if (request.dateTime().isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dateTime must be in the future");
         }
+
+        String normalizedVisibilityScope = normalizeVisibilityScope(request.visibilityScope());
+        if (VISIBILITY_COMMUNITY.equals(normalizedVisibilityScope)) {
+            if (isBlank(request.communityId()) || isBlank(request.communityName())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "communityId and communityName are required for community lobbies"
+                );
+            }
+        }
     }
 
     private void ensureLobbyIsJoinable(Lobby lobby) {
@@ -362,5 +392,35 @@ public class LobbyService {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private String normalizeVisibilityScope(String value) {
+        if (value == null || value.isBlank()) {
+            return VISIBILITY_FOR_ALL;
+        }
+        return VISIBILITY_COMMUNITY.equalsIgnoreCase(value.trim())
+                ? VISIBILITY_COMMUNITY
+                : VISIBILITY_FOR_ALL;
+    }
+
+    private Set<String> normalizeCommunityIds(Set<String> communityIds) {
+        if (communityIds == null || communityIds.isEmpty()) {
+            return Set.of();
+        }
+        return communityIds.stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim)
+                .collect(Collectors.toSet());
+    }
+
+    private boolean isVisibleForCommunities(Lobby lobby, Set<String> visibleCommunityIds) {
+        String visibilityScope = normalizeVisibilityScope(lobby.getVisibilityScope());
+        if (!VISIBILITY_COMMUNITY.equals(visibilityScope)) {
+            return true;
+        }
+        if (isBlank(lobby.getCommunityId())) {
+            return false;
+        }
+        return visibleCommunityIds.contains(lobby.getCommunityId().trim());
     }
 }

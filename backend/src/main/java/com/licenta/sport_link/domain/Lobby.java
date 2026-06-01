@@ -43,6 +43,15 @@ public class Lobby {
     @Column(nullable = false)
     private Integer maxPlayers;
 
+    @Column(name = "visibility_scope", nullable = false, length = 20)
+    private String visibilityScope;
+
+    @Column(name = "community_id", length = 120)
+    private String communityId;
+
+    @Column(name = "community_name", length = 120)
+    private String communityName;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "creator_id", nullable = false)
     private UserAccount creator;
@@ -105,6 +114,30 @@ public class Lobby {
 
     public void setMaxPlayers(Integer maxPlayers) {
         this.maxPlayers = maxPlayers;
+    }
+
+    public String getVisibilityScope() {
+        return visibilityScope;
+    }
+
+    public void setVisibilityScope(String visibilityScope) {
+        this.visibilityScope = visibilityScope;
+    }
+
+    public String getCommunityId() {
+        return communityId;
+    }
+
+    public void setCommunityId(String communityId) {
+        this.communityId = communityId;
+    }
+
+    public String getCommunityName() {
+        return communityName;
+    }
+
+    public void setCommunityName(String communityName) {
+        this.communityName = communityName;
     }
 
     public UserAccount getCreator() {

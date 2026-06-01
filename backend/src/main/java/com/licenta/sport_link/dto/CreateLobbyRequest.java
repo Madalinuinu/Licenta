@@ -30,6 +30,12 @@ public record CreateLobbyRequest(
         LocalDateTime dateTime,
         @NotNull(message = "maxPlayers is required")
         @Positive(message = "maxPlayers must be greater than 0")
-        Integer maxPlayers
+        Integer maxPlayers,
+        @Size(max = 20, message = "visibilityScope must have at most 20 characters")
+        String visibilityScope,
+        @Size(max = 120, message = "communityId must have at most 120 characters")
+        String communityId,
+        @Size(max = 120, message = "communityName must have at most 120 characters")
+        String communityName
 ) {
 }

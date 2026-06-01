@@ -28,6 +28,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         migrateLobbyHostAndMemberships();
         migrateLobbyDropTitle();
         migrateLobbyCheckpointCoordinates();
+        migrateLobbyVisibilityScope();
         log.info("Database schema migration check completed.");
     }
 
@@ -143,6 +144,18 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS location_lon DOUBLE PRECISION");
         } catch (Exception exception) {
             log.debug("lobby checkpoint coordinates migration: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateLobbyVisibilityScope() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR(20)");
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS community_id VARCHAR(120)");
+            jdbcTemplate.execute("ALTER TABLE lobbies ADD COLUMN IF NOT EXISTS community_name VARCHAR(120)");
+            jdbcTemplate.update("UPDATE lobbies SET visibility_scope = 'for-all' WHERE visibility_scope IS NULL OR visibility_scope = ''");
+            jdbcTemplate.execute("ALTER TABLE lobbies ALTER COLUMN visibility_scope SET NOT NULL");
+        } catch (Exception exception) {
+            log.debug("lobby visibility scope migration: {}", exception.getMessage());
         }
     }
 

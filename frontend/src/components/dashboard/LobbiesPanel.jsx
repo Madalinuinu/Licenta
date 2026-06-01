@@ -6,6 +6,7 @@ import LocationMapPicker, { CURATED_BRASOV_VENUES } from './LocationMapPicker.js
 export default function LobbiesPanel({
   user,
   canCreateLobby,
+  userCommunities = [],
   availableSports,
   createLobbyForm,
   onUpdateForm,
@@ -93,7 +94,17 @@ export default function LobbiesPanel({
 
   const visibleLobbies = useMemo(() => {
     const currentUserId = user?.userId
+    const myCommunityIds = new Set((userCommunities || []).map((community) => String(community.id)))
     return (activeLobbies ?? []).filter((lobby) => {
+      const isCommunityOnlyLobby = lobby?.visibilityScope === 'community'
+      if (isCommunityOnlyLobby) {
+        if (!lobby?.communityId) {
+          return false
+        }
+        if (!myCommunityIds.has(String(lobby.communityId))) {
+          return false
+        }
+      }
       const hasFreeSpots = (lobby?.availableSpots ?? 0) > 0
       if (hasFreeSpots) {
         return true
@@ -105,7 +116,7 @@ export default function LobbiesPanel({
       const isParticipant = Array.isArray(lobby?.participantIds) && lobby.participantIds.includes(currentUserId)
       return isHost || isParticipant
     })
-  }, [activeLobbies, user?.userId])
+  }, [activeLobbies, user?.userId, userCommunities])
 
   useEffect(() => {
     const nextDate = createLobbyForm.dateTime?.slice(0, 10)
@@ -309,6 +320,51 @@ export default function LobbiesPanel({
                     disabled={!canCreateLobby}
                   />
                 </label>
+                {userCommunities.length > 0 && (
+                  <div className="dashboard-lobby-field dashboard-lobby-field--scope">
+                    <span>Visibility</span>
+                    <select
+                      value={createLobbyForm.visibilityScope || 'for-all'}
+                      onChange={(event) => {
+                        const nextScope = event.target.value
+                        onUpdateForm('visibilityScope', nextScope)
+                        if (nextScope === 'community') {
+                          const defaultCommunity = userCommunities[0] || null
+                          onUpdateForm('communityId', defaultCommunity?.id || '')
+                          onUpdateForm('communityName', defaultCommunity?.name || '')
+                        } else {
+                          onUpdateForm('communityId', '')
+                          onUpdateForm('communityName', '')
+                        }
+                      }}
+                      disabled={!canCreateLobby}
+                    >
+                      <option value="for-all">Public</option>
+                      <option value="community">Community</option>
+                    </select>
+                    {(createLobbyForm.visibilityScope || 'for-all') === 'community' && (
+                      <select
+                        value={createLobbyForm.communityId || userCommunities[0]?.id || ''}
+                        onChange={(event) => {
+                          const selectedId = event.target.value
+                          const selectedCommunity = (userCommunities || []).find(
+                            (community) => String(community.id) === String(selectedId),
+                          )
+                          onUpdateForm('communityId', selectedId)
+                          onUpdateForm('communityName', selectedCommunity?.name || '')
+                        }}
+                        disabled={!canCreateLobby}
+                        required
+                      >
+                        {userCommunities.map((community) => (
+                          <option key={community.id} value={community.id}>
+                            {community.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
                 <div className="dashboard-lobby-form__actions">
                   <button type="submit" disabled={!canCreateLobby}>
                     Create lobby
@@ -418,11 +474,15 @@ export default function LobbiesPanel({
               lobby.recommended ?? lobbyMatchesPreferences(lobby.sport, user?.preferredSports ?? [])
             const venuePricing = classifyVenuePricingFromLocation(lobby.location)
             const mapsUrl = buildGoogleMapsLocationUrl(lobby.location, lobby.locationLat, lobby.locationLon, lobby.sport)
+            const isCommunityLobby =
+              String(lobby.visibilityScope || '')
+                .trim()
+                .toLowerCase() === 'community' || Boolean(lobby.communityId) || Boolean(lobby.communityName)
 
             return (
               <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
-                <div>
-                  <h4>
+                <div className="lobby-item__content">
+                  <h4 className="lobby-item__title">
                     {lobby.sport} —{' '}
                     <a
                       href={mapsUrl}
@@ -434,12 +494,15 @@ export default function LobbiesPanel({
                     >
                       {lobby.location}
                     </a>
+                  </h4>
+                  <div className="lobby-item__badges">
                     <span className={`badge ${venuePricing === VENUE_PRICING.PAID ? 'badge-paid' : 'badge-free'}`}>
                       {getVenuePricingLabel(venuePricing)}
                     </span>
+                    {isCommunityLobby && <span className="badge badge-muted">Community</span>}
                     {isHost && <span className="badge badge-host">Host</span>}
                     {isRecommended && <span className="badge">Recommended</span>}
-                  </h4>
+                  </div>
                   <p>Start: {formatLobbyDateTime(lobby.dateTime)}</p>
                   <p>
                     Players: {lobby.participantCount}/{lobby.maxPlayers}

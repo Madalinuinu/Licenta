@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'sportlink_communities_state_v1'
 const COMMUNITIES_UPDATED_EVENT = 'sportlink:communities-updated'
+const POLL_AUTO_EXPIRE_MS = 24 * 60 * 60 * 1000
 
 const COMMUNITY_ROLES = {
   OWNER: 'owner',
@@ -20,6 +21,21 @@ const COMMUNITY_JOIN_POLICIES = {
   INVITE_ONLY: 'invite-only',
 }
 
+const COMMUNITY_PERMISSION_KEYS = {
+  CREATE_POLLS: 'create-polls',
+  ADD_PEOPLE: 'add-people',
+  EDIT_DESCRIPTION: 'edit-description',
+  KICK_PEOPLE: 'kick-people',
+}
+
+const BASIC_MEMBER_CUSTOM_ROLE_ID = 'role:member-basic'
+const BASIC_MEMBER_CUSTOM_ROLE = {
+  id: BASIC_MEMBER_CUSTOM_ROLE_ID,
+  name: 'Member',
+  color: '#8b95a4',
+  permissions: [],
+}
+
 function safeParse(json) {
   try {
     return JSON.parse(json)
@@ -32,12 +48,16 @@ function loadState() {
   const raw = localStorage.getItem(STORAGE_KEY)
   const parsed = raw ? safeParse(raw) : null
   if (!parsed || typeof parsed !== 'object') {
-    return { communities: [], invites: [] }
+    return { communities: [], invites: [], joinRequests: [] }
   }
-  return {
+  const state = {
     communities: Array.isArray(parsed.communities) ? parsed.communities : [],
     invites: Array.isArray(parsed.invites) ? parsed.invites : [],
+    joinRequests: Array.isArray(parsed.joinRequests) ? parsed.joinRequests : [],
   }
+  normalizeCommunityMemberDefaultRole(state)
+  pruneInactivePollsFromState(state)
+  return state
 }
 
 function saveState(state) {
@@ -56,6 +76,7 @@ export function createCommunity({
   description,
   sports = [],
   joinPolicy = COMMUNITY_JOIN_POLICIES.OPEN,
+  customRoles = [],
 }) {
   if (!ownerId || !ownerUsername) {
     throw new Error('Invalid owner for community creation.')
@@ -66,6 +87,7 @@ export function createCommunity({
   if (!Array.isArray(sports) || sports.length === 0) {
     throw new Error('Select at least one sport.')
   }
+  assertValidCustomRoles(customRoles)
 
   const state = loadState()
   const normalizedName = name.trim()
@@ -87,11 +109,13 @@ export function createCommunity({
     createdBy: ownerId,
     createdAt: nowIso,
     updatedAt: nowIso,
+    customRoles: sanitizeCustomRoles(customRoles),
     members: [
       {
         userId: ownerId,
         username: ownerUsername,
         role: COMMUNITY_ROLES.OWNER,
+        customRoleId: null,
         joinedAt: nowIso,
       },
     ],
@@ -110,6 +134,7 @@ export function updateCommunitySettings({
   description,
   sports = [],
   joinPolicy,
+  customRoles = [],
 }) {
   const state = loadState()
   const community = state.communities.find((item) => item.id === communityId)
@@ -117,7 +142,7 @@ export function updateCommunitySettings({
     throw new Error('Community not found.')
   }
   const actor = findMember(community, actorId)
-  if (!canManageCommunitySettings(actor?.role)) {
+  if (!canManageCommunitySettings(community, actor)) {
     throw new Error('You are not allowed to change community settings.')
   }
 
@@ -128,6 +153,7 @@ export function updateCommunitySettings({
   if (!Array.isArray(sports) || sports.length === 0) {
     throw new Error('Select at least one sport.')
   }
+  assertValidCustomRoles(customRoles)
 
   const duplicate = state.communities.some(
     (item) => item.id !== communityId && item.name.toLowerCase() === nextName.toLowerCase(),
@@ -143,6 +169,17 @@ export function updateCommunitySettings({
     joinPolicy === COMMUNITY_JOIN_POLICIES.INVITE_ONLY
       ? COMMUNITY_JOIN_POLICIES.INVITE_ONLY
       : COMMUNITY_JOIN_POLICIES.OPEN
+  community.customRoles = sanitizeCustomRoles(customRoles)
+  const validRoleIds = new Set((community.customRoles || []).map((role) => role.id))
+  community.members = (community.members || []).map((member) => ({
+    ...member,
+    customRoleId:
+      member.role === COMMUNITY_ROLES.OWNER
+        ? null
+        : validRoleIds.has(member.customRoleId) || member.customRoleId === BASIC_MEMBER_CUSTOM_ROLE_ID
+          ? member.customRoleId
+          : BASIC_MEMBER_CUSTOM_ROLE_ID,
+  }))
   community.updatedAt = new Date().toISOString()
 
   saveState(state)
@@ -217,7 +254,7 @@ export function inviteToCommunity({
     throw new Error('Community not found.')
   }
   const senderMember = findMember(community, senderId)
-  if (!canInviteMembers(senderMember?.role)) {
+  if (!canInviteMembers(community, senderMember)) {
     throw new Error('You are not allowed to invite members.')
   }
   const alreadyMember = findMember(community, receiverId)
@@ -245,6 +282,66 @@ export function inviteToCommunity({
     receiverUsername,
     status: 'pending',
     createdAt: new Date().toISOString(),
+  })
+  saveState(state)
+}
+
+export function requestToJoinCommunity({ communityId, requesterId, requesterUsername }) {
+  if (!communityId || !requesterId || !requesterUsername) {
+    return
+  }
+
+  const state = loadState()
+  const community = state.communities.find((item) => item.id === communityId)
+  if (!community) {
+    throw new Error('Community not found.')
+  }
+  if (community.joinPolicy !== COMMUNITY_JOIN_POLICIES.INVITE_ONLY) {
+    throw new Error('Only invite-only communities require join requests.')
+  }
+  if (findMember(community, requesterId)) {
+    throw new Error('You are already a member of this community.')
+  }
+
+  const owner = (community.members || []).find((member) => member.role === COMMUNITY_ROLES.OWNER)
+  if (!owner?.userId) {
+    throw new Error('Community owner not found.')
+  }
+  if (String(owner.userId) === String(requesterId)) {
+    throw new Error('Owner is already part of the community.')
+  }
+
+  const pendingInvite = state.invites.some(
+    (invite) =>
+      invite.communityId === communityId &&
+      String(invite.receiverId) === String(requesterId) &&
+      invite.status === 'pending',
+  )
+  if (pendingInvite) {
+    throw new Error('You already have a pending invite for this community.')
+  }
+
+  const duplicatePendingRequest = state.joinRequests.some(
+    (request) =>
+      request.communityId === communityId &&
+      String(request.requesterId) === String(requesterId) &&
+      request.status === 'pending',
+  )
+  if (duplicatePendingRequest) {
+    throw new Error('Join request already sent.')
+  }
+
+  state.joinRequests.push({
+    id: `community-join-request:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+    communityId,
+    communityName: community.name,
+    hostId: owner.userId,
+    hostUsername: owner.username || 'Host',
+    requesterId,
+    requesterUsername,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    updatedAt: null,
   })
   saveState(state)
 }
@@ -287,10 +384,65 @@ export function respondToCommunityInvite({ inviteId, receiverId, accept }) {
   saveState(state)
 }
 
-export function updateCommunityMemberRole({ communityId, actorId, targetUserId, nextRole }) {
-  const allowedRoles = Object.values(COMMUNITY_ROLES)
-  if (!allowedRoles.includes(nextRole)) {
-    throw new Error('Invalid role.')
+export function getPendingCommunityJoinRequests(hostUserId) {
+  if (!hostUserId) {
+    return []
+  }
+  const state = loadState()
+  return state.joinRequests
+    .filter((request) => String(request.hostId) === String(hostUserId) && request.status === 'pending')
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+}
+
+export function getMyPendingCommunityJoinRequests(requesterId) {
+  if (!requesterId) {
+    return []
+  }
+  const state = loadState()
+  return state.joinRequests
+    .filter((request) => String(request.requesterId) === String(requesterId) && request.status === 'pending')
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+}
+
+export function respondToCommunityJoinRequest({ requestId, hostUserId, accept }) {
+  const state = loadState()
+  const request = state.joinRequests.find(
+    (item) => item.id === requestId && String(item.hostId) === String(hostUserId),
+  )
+  if (!request) {
+    throw new Error('Join request not found.')
+  }
+  if (request.status !== 'pending') {
+    return
+  }
+
+  const community = state.communities.find((item) => item.id === request.communityId)
+  if (!community) {
+    throw new Error('Community not found.')
+  }
+  const hostMember = findMember(community, hostUserId)
+  if (!hostMember || hostMember.role !== COMMUNITY_ROLES.OWNER) {
+    throw new Error('Only the community owner can manage join requests.')
+  }
+
+  request.status = accept ? 'accepted' : 'declined'
+  request.updatedAt = new Date().toISOString()
+
+  if (accept) {
+    ensureMember(community, {
+      userId: request.requesterId,
+      username: request.requesterUsername || 'Player',
+      role: COMMUNITY_ROLES.MEMBER,
+    })
+    community.updatedAt = new Date().toISOString()
+  }
+
+  saveState(state)
+}
+
+export function kickCommunityMember({ communityId, actorId, targetUserId }) {
+  if (!communityId || !actorId || !targetUserId) {
+    return
   }
 
   const state = loadState()
@@ -304,11 +456,50 @@ export function updateCommunityMemberRole({ communityId, actorId, targetUserId, 
   if (!actor || !target) {
     throw new Error('Member not found.')
   }
-  if (!canManageMemberRole(actor.role, target.role, nextRole)) {
-    throw new Error('You are not allowed to change this role.')
+  if (!canKickCommunityMember(community, actor, target)) {
+    throw new Error('You are not allowed to kick this member.')
   }
 
-  target.role = nextRole
+  community.members = community.members.filter((item) => item.userId !== targetUserId)
+  state.invites = state.invites.filter((invite) => {
+    if (invite.communityId !== communityId) {
+      return true
+    }
+    if (invite.status !== 'pending') {
+      return true
+    }
+    return invite.receiverId !== targetUserId
+  })
+  community.updatedAt = new Date().toISOString()
+  saveState(state)
+}
+
+export function updateCommunityMemberCustomRole({ communityId, actorId, targetUserId, customRoleId }) {
+  const state = loadState()
+  const community = state.communities.find((item) => item.id === communityId)
+  if (!community) {
+    throw new Error('Community not found.')
+  }
+
+  const actor = findMember(community, actorId)
+  const target = findMember(community, targetUserId)
+  if (!actor || !target) {
+    throw new Error('Member not found.')
+  }
+  if (actor.role !== COMMUNITY_ROLES.OWNER) {
+    throw new Error('Only the community owner can assign custom roles.')
+  }
+  if (target.role === COMMUNITY_ROLES.OWNER) {
+    throw new Error('Owner custom role cannot be changed.')
+  }
+  if (customRoleId) {
+    const targetRole = getCommunityCustomRole(community, customRoleId)
+    if (!targetRole) {
+      throw new Error('Selected custom role does not exist.')
+    }
+  }
+
+  target.customRoleId = customRoleId || BASIC_MEMBER_CUSTOM_ROLE_ID
   community.updatedAt = new Date().toISOString()
   saveState(state)
 }
@@ -330,7 +521,7 @@ export function createCommunityPoll({ communityId, actorId, question, options, a
     throw new Error('Community not found.')
   }
   const actor = findMember(community, actorId)
-  if (!canCreatePoll(actor?.role)) {
+  if (!canCreatePoll(community, actor)) {
     throw new Error('You are not allowed to create polls.')
   }
 
@@ -400,14 +591,14 @@ export function closeCommunityPoll({ communityId, pollId, actorId }) {
     throw new Error('Community not found.')
   }
   const actor = findMember(community, actorId)
-  if (!canCreatePoll(actor?.role)) {
-    throw new Error('You are not allowed to close polls.')
-  }
   const poll = (community.polls || []).find((item) => item.id === pollId)
   if (!poll) {
     throw new Error('Poll not found.')
   }
-  poll.closedAt = poll.closedAt || new Date().toISOString()
+  if (!canCloseCommunityPoll(poll, actorId, community, actor)) {
+    throw new Error('You are not allowed to close this poll.')
+  }
+  community.polls = (community.polls || []).filter((item) => item.id !== poll.id)
   community.updatedAt = new Date().toISOString()
   saveState(state)
 }
@@ -432,10 +623,16 @@ export function subscribeCommunitiesUpdates(onUpdate) {
 export {
   COMMUNITY_ROLES,
   COMMUNITY_JOIN_POLICIES,
+  COMMUNITY_PERMISSION_KEYS,
+  BASIC_MEMBER_CUSTOM_ROLE_ID,
+  canCloseCommunityPoll,
   canCreatePoll,
   canInviteMembers,
+  canKickMembers,
+  canKickCommunityMember,
   canManageCommunitySettings,
   canManageMemberRole,
+  getCommunityCustomRole,
 }
 
 function ensureMember(community, { userId, username, role }) {
@@ -447,6 +644,7 @@ function ensureMember(community, { userId, username, role }) {
     userId,
     username,
     role: role || COMMUNITY_ROLES.MEMBER,
+    customRoleId: role === COMMUNITY_ROLES.OWNER ? null : BASIC_MEMBER_CUSTOM_ROLE_ID,
     joinedAt: new Date().toISOString(),
   }
   community.members = [...(community.members || []), member]
@@ -457,45 +655,77 @@ function findMember(community, userId) {
   return (community.members || []).find((member) => member.userId === userId) ?? null
 }
 
-function canManageCommunitySettings(role) {
-  return role === COMMUNITY_ROLES.OWNER || role === COMMUNITY_ROLES.ADMIN
+function canManageCommunitySettings(community, member) {
+  return memberHasPermission(community, member, COMMUNITY_PERMISSION_KEYS.EDIT_DESCRIPTION)
 }
 
-function canInviteMembers(role) {
-  return (
-    role === COMMUNITY_ROLES.OWNER ||
-    role === COMMUNITY_ROLES.ADMIN ||
-    role === COMMUNITY_ROLES.MODERATOR
-  )
+function canInviteMembers(community, member) {
+  return memberHasPermission(community, member, COMMUNITY_PERMISSION_KEYS.ADD_PEOPLE)
 }
 
-function canCreatePoll(role) {
-  return (
-    role === COMMUNITY_ROLES.OWNER ||
-    role === COMMUNITY_ROLES.ADMIN ||
-    role === COMMUNITY_ROLES.MODERATOR
-  )
+function canCreatePoll(community, member) {
+  return memberHasPermission(community, member, COMMUNITY_PERMISSION_KEYS.CREATE_POLLS)
+}
+
+function canKickMembers(community, member) {
+  return memberHasPermission(community, member, COMMUNITY_PERMISSION_KEYS.KICK_PEOPLE)
+}
+
+function isBasicCommunityMember(community, member) {
+  if (!member || member.role === COMMUNITY_ROLES.OWNER) {
+    return false
+  }
+  return (member.customRoleId || BASIC_MEMBER_CUSTOM_ROLE_ID) === BASIC_MEMBER_CUSTOM_ROLE_ID
+}
+
+function customRoleHasPermissions(customRole) {
+  return (customRole?.permissions || []).length > 0
+}
+
+function isKickableByNonOwner(community, target) {
+  if (!target || target.role === COMMUNITY_ROLES.OWNER) {
+    return false
+  }
+  if (isBasicCommunityMember(community, target)) {
+    return true
+  }
+  const customRole = getCommunityCustomRole(community, target.customRoleId)
+  if (!customRole || customRole.id === BASIC_MEMBER_CUSTOM_ROLE_ID) {
+    return true
+  }
+  return !customRoleHasPermissions(customRole)
+}
+
+function canKickCommunityMember(community, actor, target) {
+  if (!community || !actor || !target) {
+    return false
+  }
+  if (String(actor.userId) === String(target.userId)) {
+    return false
+  }
+  if (target.role === COMMUNITY_ROLES.OWNER) {
+    return false
+  }
+  if (actor.role === COMMUNITY_ROLES.OWNER) {
+    return true
+  }
+  if (!canKickMembers(community, actor)) {
+    return false
+  }
+  return isKickableByNonOwner(community, target)
+}
+
+function canCloseCommunityPoll(poll, actorId, community, member) {
+  if (!poll || !actorId) {
+    return false
+  }
+  return String(poll.createdBy) === String(actorId) || canCreatePoll(community, member)
 }
 
 function canManageMemberRole(actorRole, targetRole, nextRole) {
-  if (!actorRole || !targetRole) {
-    return false
-  }
-  if (targetRole === COMMUNITY_ROLES.OWNER) {
-    return false
-  }
-  if (nextRole === COMMUNITY_ROLES.OWNER) {
-    return false
-  }
-  if (actorRole === COMMUNITY_ROLES.OWNER) {
-    return true
-  }
-  if (actorRole === COMMUNITY_ROLES.ADMIN) {
-    const targetWeight = ROLE_ORDER[targetRole] || 0
-    const nextWeight = ROLE_ORDER[nextRole] || 0
-    return targetWeight <= ROLE_ORDER[COMMUNITY_ROLES.MODERATOR] && nextWeight <= ROLE_ORDER[COMMUNITY_ROLES.MODERATOR]
-  }
-  return false
+  void targetRole
+  void nextRole
+  return actorRole === COMMUNITY_ROLES.OWNER
 }
 
 function uniqueNonEmptyStrings(items) {
@@ -514,4 +744,96 @@ function uniqueNonEmptyStrings(items) {
     result.push(normalized)
   }
   return result
+}
+
+function pruneInactivePollsFromState(state) {
+  const nowMs = Date.now()
+  for (const community of state.communities || []) {
+    const polls = Array.isArray(community.polls) ? community.polls : []
+    community.polls = polls.filter((poll) => isCommunityPollActive(poll, nowMs))
+  }
+}
+
+function isCommunityPollActive(poll, nowMs) {
+  if (!poll || poll.closedAt) {
+    return false
+  }
+  const createdAtMs = Date.parse(poll.createdAt || '')
+  if (!Number.isFinite(createdAtMs)) {
+    return true
+  }
+  return nowMs - createdAtMs < POLL_AUTO_EXPIRE_MS
+}
+
+function memberHasPermission(community, member, permissionKey) {
+  if (!community || !member?.role) {
+    return false
+  }
+  if (member.role === COMMUNITY_ROLES.OWNER) {
+    return true
+  }
+  const customRole = getCommunityCustomRole(community, member.customRoleId)
+  return Boolean(customRole?.permissions?.includes(permissionKey))
+}
+
+function getCommunityCustomRole(community, customRoleId) {
+  if (!community || !customRoleId) {
+    return null
+  }
+  if (customRoleId === BASIC_MEMBER_CUSTOM_ROLE_ID) {
+    return BASIC_MEMBER_CUSTOM_ROLE
+  }
+  return (community.customRoles || []).find((role) => role.id === customRoleId) ?? null
+}
+
+function sanitizeCustomRoles(roles) {
+  const result = []
+  const seenNames = new Set()
+  for (const role of Array.isArray(roles) ? roles : []) {
+    const name = String(role?.name || '').trim()
+    if (!name) {
+      continue
+    }
+    const normalizedName = name.toLowerCase()
+    if (seenNames.has(normalizedName)) {
+      continue
+    }
+    seenNames.add(normalizedName)
+    const permissions = uniqueNonEmptyStrings(role?.permissions || []).filter((permission) =>
+      Object.values(COMMUNITY_PERMISSION_KEYS).includes(permission),
+    )
+    result.push({
+      id: role?.id ? String(role.id) : `community-role:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      color: normalizeRoleColor(role?.color),
+      permissions,
+    })
+  }
+  return result
+}
+
+function assertValidCustomRoles(roles) {
+  const hasEmptyName = (Array.isArray(roles) ? roles : []).some((role) => !String(role?.name || '').trim())
+  if (hasEmptyName) {
+    throw new Error('Each custom role needs a name, or remove empty role rows.')
+  }
+}
+
+function normalizeCommunityMemberDefaultRole(state) {
+  for (const community of state.communities || []) {
+    community.members = (community.members || []).map((member) => {
+      if (!member || member.role === COMMUNITY_ROLES.OWNER) {
+        return { ...member, customRoleId: null }
+      }
+      return {
+        ...member,
+        customRoleId: member.customRoleId || BASIC_MEMBER_CUSTOM_ROLE_ID,
+      }
+    })
+  }
+}
+
+function normalizeRoleColor(value) {
+  const candidate = String(value || '').trim()
+  return /^#[0-9a-fA-F]{6}$/.test(candidate) ? candidate : '#5a6472'
 }

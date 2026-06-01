@@ -197,7 +197,7 @@ export function deleteAccount(payload) {
   })
 }
 
-export function getActiveLobbies({ sport = '', search = '', sort = 'date' } = {}) {
+export function getActiveLobbies({ sport = '', search = '', sort = 'date', visibleCommunityIds = [] } = {}) {
   const params = new URLSearchParams()
   if (sport) {
     params.set('sport', sport)
@@ -207,6 +207,12 @@ export function getActiveLobbies({ sport = '', search = '', sort = 'date' } = {}
   }
   if (sort) {
     params.set('sort', sort)
+  }
+  for (const communityId of visibleCommunityIds ?? []) {
+    if (!communityId) {
+      continue
+    }
+    params.append('communityId', String(communityId))
   }
   const query = params.toString()
   return request(`/api/lobbies/active${query ? `?${query}` : ''}`)

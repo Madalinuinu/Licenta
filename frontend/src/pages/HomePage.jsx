@@ -28,6 +28,7 @@ import {
   markLobbyInviteAccepted,
   subscribeLobbyInvitesUpdates,
 } from '../utils/lobbyInvitesStorage.js'
+import { listCommunities, subscribeCommunitiesUpdates } from '../utils/communitiesStorage.js'
 
 const VALID_SECTIONS = new Set(['lobbies', 'notifications', 'discover-sports', 'communities', 'profile', 'friends'])
 
@@ -44,6 +45,7 @@ export default function HomePage() {
 
   const [profile, setProfile] = useState(null)
   const [activeLobbies, setActiveLobbies] = useState([])
+  const [communityVisibleLobbies, setCommunityVisibleLobbies] = useState([])
   const [availableSports, setAvailableSports] = useState([])
   const [isLoadingLobbies, setIsLoadingLobbies] = useState(false)
   const [globalError, setGlobalError] = useState('')
@@ -53,6 +55,7 @@ export default function HomePage() {
   const [chatLobbyId, setChatLobbyId] = useState(null)
   const [isSocialCollapsed, setIsSocialCollapsed] = useState(false)
   const [inviteTick, setInviteTick] = useState(0)
+  const [communitiesTick, setCommunitiesTick] = useState(0)
   const [hiddenInviteIds, setHiddenInviteIds] = useState([])
   const [filters, setFilters] = useState({
     sport: '',
@@ -67,6 +70,9 @@ export default function HomePage() {
     locationPricing: '',
     dateTime: '',
     maxPlayers: 10,
+    visibilityScope: 'for-all',
+    communityId: '',
+    communityName: '',
   })
   const [isCreateLobbyOpen, setIsCreateLobbyOpen] = useState(false)
 
@@ -88,6 +94,17 @@ export default function HomePage() {
     return getPendingIncomingLobbyInvites(user.userId)
   }, [inviteTick, user?.userId])
 
+  const myCommunities = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return listCommunities().filter((community) =>
+      (community.members || []).some((member) => String(member.userId) === String(user.userId)),
+    )
+  }, [communitiesTick, user?.userId])
+
+  const visibleCommunityIds = useMemo(() => myCommunities.map((community) => community.id), [myCommunities])
+
   const activeInvitePopup = useMemo(() => {
     return pendingLobbyInvites.find((invite) => !hiddenInviteIds.includes(invite.id)) ?? null
   }, [pendingLobbyInvites, hiddenInviteIds])
@@ -99,12 +116,20 @@ export default function HomePage() {
     setIsLoadingLobbies(true)
     setGlobalError('')
     try {
-      const response = await getActiveLobbies({
-        sport: filters.sport,
-        search: filters.search.trim(),
-        sort: filters.sort,
-      })
-      setActiveLobbies(response)
+      const [filteredResponse, unfilteredCommunityResponse] = await Promise.all([
+        getActiveLobbies({
+          sport: filters.sport,
+          search: filters.search.trim(),
+          sort: filters.sort,
+          visibleCommunityIds,
+        }),
+        getActiveLobbies({
+          sort: 'date',
+          visibleCommunityIds,
+        }),
+      ])
+      setActiveLobbies(filteredResponse)
+      setCommunityVisibleLobbies(unfilteredCommunityResponse)
     } catch (error) {
       if (!isSessionExpiredError(error.message)) {
         setGlobalError(error.message)
@@ -112,7 +137,7 @@ export default function HomePage() {
     } finally {
       setIsLoadingLobbies(false)
     }
-  }, [user?.accessToken, filters.sport, filters.search, filters.sort])
+  }, [user?.accessToken, filters.sport, filters.search, filters.sort, visibleCommunityIds])
 
   useEffect(() => {
     getSports().then(setAvailableSports).catch(() => {})
@@ -124,6 +149,15 @@ export default function HomePage() {
     }
     setInviteTick((value) => value + 1)
     const unsubscribe = subscribeLobbyInvitesUpdates(() => setInviteTick((value) => value + 1))
+    return unsubscribe
+  }, [user?.userId])
+
+  useEffect(() => {
+    if (!user?.userId) {
+      return
+    }
+    setCommunitiesTick((value) => value + 1)
+    const unsubscribe = subscribeCommunitiesUpdates(() => setCommunitiesTick((value) => value + 1))
     return unsubscribe
   }, [user?.userId])
 
@@ -244,6 +278,9 @@ export default function HomePage() {
       locationPricing: '',
       dateTime: '',
       maxPlayers: 10,
+      visibilityScope: 'for-all',
+      communityId: '',
+      communityName: '',
     })
   }
 
@@ -283,6 +320,14 @@ export default function HomePage() {
     setGlobalError('')
     setSuccessMessage('')
     try {
+      const normalizedScope = myCommunities.length > 0 ? createLobbyForm.visibilityScope : 'for-all'
+      const selectedCommunity = myCommunities.find(
+        (community) => String(community.id) === String(createLobbyForm.communityId),
+      )
+      if (normalizedScope === 'community' && !selectedCommunity) {
+        setGlobalError('Select a community for this lobby.')
+        return
+      }
       await createLobby({
         creatorId: user.userId,
         sport: createLobbyForm.sport,
@@ -291,6 +336,9 @@ export default function HomePage() {
         locationLon: createLobbyForm.locationLon,
         dateTime: formatForBackendDateTime(createLobbyForm.dateTime),
         maxPlayers: Number(createLobbyForm.maxPlayers),
+        visibilityScope: normalizedScope,
+        communityId: normalizedScope === 'community' ? selectedCommunity.id : null,
+        communityName: normalizedScope === 'community' ? selectedCommunity.name : null,
       })
       setSuccessMessage('Lobby created successfully.')
       resetCreateLobbyForm()
@@ -418,7 +466,16 @@ export default function HomePage() {
   } else if (activeSection === 'discover-sports') {
     mainContent = <DiscoverSportsPanel availableSports={availableSports} />
   } else if (activeSection === 'communities') {
-    mainContent = <CommunitiesPanel user={user} availableSports={availableSports} activeLobbies={activeLobbies} />
+    mainContent = (
+      <CommunitiesPanel
+        user={user}
+        availableSports={availableSports}
+        activeLobbies={communityVisibleLobbies}
+        onOpenLobby={handleOpenChat}
+        onJoinLobby={handleJoin}
+        onLeaveLobby={handleLeave}
+      />
+    )
   } else if (activeSection === 'friends') {
     mainContent = <FriendsPanel user={user} profile={profile} activeLobbies={activeLobbies} />
   } else if (selectedLobbyId) {
@@ -437,6 +494,7 @@ export default function HomePage() {
       <LobbiesPanel
         user={user}
         canCreateLobby={canCreateLobby}
+        userCommunities={myCommunities}
         availableSports={availableSports}
         createLobbyForm={createLobbyForm}
         onUpdateForm={updateForm}

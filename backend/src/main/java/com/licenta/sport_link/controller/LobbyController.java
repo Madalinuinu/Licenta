@@ -10,6 +10,8 @@ import com.licenta.sport_link.service.LobbyService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,10 +53,17 @@ public class LobbyController {
     public List<LobbyResponse> getActiveLobbies(
             @RequestParam(required = false) String sport,
             @RequestParam(required = false) String search,
-            @RequestParam(required = false, defaultValue = "date") String sort
+            @RequestParam(required = false, defaultValue = "date") String sort,
+            @RequestParam(name = "communityId", required = false) List<String> communityIds
     ) {
         Long userId = currentUserService.getCurrentUserId();
-        return lobbyService.getActiveLobbies(userId, sport, search, sort);
+        Set<String> visibleCommunityIds = communityIds == null
+                ? Set.of()
+                : communityIds.stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim)
+                .collect(Collectors.toSet());
+        return lobbyService.getActiveLobbies(userId, sport, search, sort, visibleCommunityIds);
     }
 
     @GetMapping("/{lobbyId}")
