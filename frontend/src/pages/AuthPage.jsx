@@ -24,7 +24,7 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (consumeSessionExpiredFlag()) {
-      setSessionNotice('Sesiunea a expirat. Te rugam sa te autentifici din nou.')
+      setSessionNotice('Your session has expired. Please sign in again.')
     }
   }, [])
 
@@ -137,7 +137,7 @@ export default function AuthPage() {
     } catch (loginError) {
       const message = loginError.message.toLowerCase()
       if (message.includes('email not verified')) {
-        setError(`${loginError.message} Poti continua verificarea din pagina de inregistrare.`)
+        setError(`${loginError.message} You can continue verification on the registration page.`)
         return
       }
       setError(loginError.message)
@@ -211,7 +211,7 @@ export default function AuthPage() {
           <div ref={googleButtonRef} className="auth-google-host" />
         ) : (
           <button type="button" className="auth-social-btn" disabled>
-            Continue with Google (neconfigurat)
+            Continue with Google (not configured)
           </button>
         )}
 

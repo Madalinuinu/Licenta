@@ -16,7 +16,6 @@ const SHAPE_TYPES = [
   'lines-horizontal',
 ]
 
-/** Forme doar pe margini — distribuție aerisită, fără logo și fără zona hero */
 function isNearLogo(left, top, typeIndex) {
   const type = SHAPE_TYPES[typeIndex % SHAPE_TYPES.length]
   const isRound = type.startsWith('circle') || type === 'ring'

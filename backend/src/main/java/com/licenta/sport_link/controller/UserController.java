@@ -5,8 +5,11 @@ import com.licenta.sport_link.dto.ChangeEmailConfirmRequest;
 import com.licenta.sport_link.dto.ChangeEmailInitRequest;
 import com.licenta.sport_link.dto.ConfirmPasswordChangeRequest;
 import com.licenta.sport_link.dto.DeleteAccountRequest;
+import com.licenta.sport_link.dto.UpdateProfilePictureRequest;
+import com.licenta.sport_link.dto.UpdateProfilePictureResponse;
 import com.licenta.sport_link.dto.UpdateUsernameRequest;
 import com.licenta.sport_link.dto.UserProfileResponse;
+import com.licenta.sport_link.dto.UserPublicSummaryResponse;
 import com.licenta.sport_link.security.CurrentUserService;
 import com.licenta.sport_link.service.UserProfileService;
 import jakarta.validation.Valid;
@@ -37,6 +40,18 @@ public class UserController {
     public UserProfileResponse getProfile(@PathVariable Long userId) {
         currentUserService.assertCurrentUser(userId);
         return userProfileService.getProfile(userId);
+    }
+
+    @GetMapping("/{userId}/summary")
+    public UserPublicSummaryResponse getPublicSummary(@PathVariable Long userId) {
+        currentUserService.getCurrentUserId();
+        return userProfileService.getPublicSummary(userId);
+    }
+
+    @PutMapping("/profile-picture")
+    public UpdateProfilePictureResponse updateProfilePicture(@Valid @RequestBody UpdateProfilePictureRequest request) {
+        currentUserService.assertCurrentUser(request.userId());
+        return userProfileService.updateProfilePicture(request);
     }
 
     @PutMapping("/username")

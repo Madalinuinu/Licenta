@@ -41,7 +41,6 @@ export default function LobbyDetailPanel({
   const [editForm, setEditForm] = useState({ location: '', dateTime: '' })
   const [chatText, setChatText] = useState('')
 
-  // Re-render when local friend-request state changes.
   const [, setSocialTick] = useState(0)
 
   const isHost = user && lobby && lobby.hostId === user.userId
@@ -566,7 +565,6 @@ function getSortedParticipants(participants, currentUserId) {
     .filter((p) => p.userId !== currentUserId && !p.host)
     .sort((a, b) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
 
-  // Requirement: you first, then host, then other participants.
   return [...you, ...host, ...others]
 }
 

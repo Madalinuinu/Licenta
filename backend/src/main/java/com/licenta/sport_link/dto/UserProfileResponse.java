@@ -10,7 +10,8 @@ public record UserProfileResponse(
         String name,
         String email,
         List<String> preferredSports,
-        String bio
+        String bio,
+        String profilePictureUrl
 ) {
     public static UserProfileResponse from(UserAccount user) {
         List<String> sports = user.getPreferredSports().stream()
@@ -19,8 +20,8 @@ public record UserProfileResponse(
                 .toList();
 
         String bio = sports.isEmpty()
-                ? "Nicio preferinta sportiva setata inca."
-                : "Sporturi preferate: " + String.join(", ", sports);
+                ? "No sport preferences set yet."
+                : "Preferred sports: " + String.join(", ", sports);
 
         String email = user.getEmail();
         if (email != null && email.endsWith("@legacy.sportlink.local")) {
@@ -33,7 +34,8 @@ public record UserProfileResponse(
                 user.getName(),
                 email,
                 sports,
-                bio
+                bio,
+                user.getProfilePictureUrl()
         );
     }
 }

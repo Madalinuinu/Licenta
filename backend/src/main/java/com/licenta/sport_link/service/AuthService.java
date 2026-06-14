@@ -251,7 +251,6 @@ public class AuthService {
                 tokenBlacklistService.revoke(jti, claims.getExpiration().toInstant());
             }
         } catch (Exception ignored) {
-            // Token already invalid or expired.
         }
     }
 
@@ -307,6 +306,7 @@ public class AuthService {
                 true,
                 false,
                 List.of(),
+                null,
                 null,
                 null
         );

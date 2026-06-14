@@ -18,7 +18,6 @@ function loadPresence() {
     return { sessions: {} }
   }
 
-  // Backward compatibility with old shape ({ users: { id: {...} } }).
   if (parsed.users && typeof parsed.users === 'object' && !parsed.sessions) {
     const migratedSessions = {}
     for (const [userId, value] of Object.entries(parsed.users)) {

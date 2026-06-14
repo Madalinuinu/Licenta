@@ -2,7 +2,7 @@ import { formatSportCode } from '../utils/sportLabels.js'
 
 export default function UserProfileCard({ user, profile, onLogout }) {
   if (!user) {
-    return <p>Niciun user autentificat.</p>
+    return <p>No signed-in user.</p>
   }
 
   const sports = profile?.preferredSports?.length
@@ -19,7 +19,7 @@ export default function UserProfileCard({ user, profile, onLogout }) {
       <p className="profile-bio">{profile?.bio ?? buildBio(sports)}</p>
       {sports.length > 0 && (
         <p>
-          <strong>Preferinte:</strong> {sports.join(', ')}
+          <strong>Preferences:</strong> {sports.join(', ')}
         </p>
       )}
       <button type="button" onClick={onLogout}>
@@ -31,7 +31,7 @@ export default function UserProfileCard({ user, profile, onLogout }) {
 
 function buildBio(sports) {
   if (!sports.length) {
-    return 'Nicio preferinta sportiva setata inca.'
+    return 'No sport preferences set yet.'
   }
-  return `Sporturi preferate: ${sports.join(', ')}`
+  return `Preferred sports: ${sports.join(', ')}`
 }

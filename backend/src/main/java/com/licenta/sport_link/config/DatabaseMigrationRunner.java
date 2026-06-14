@@ -29,6 +29,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         migrateLobbyDropTitle();
         migrateLobbyCheckpointCoordinates();
         migrateLobbyVisibilityScope();
+        migrateUsersProfilePicture();
         log.info("Database schema migration check completed.");
     }
 
@@ -156,6 +157,49 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE lobbies ALTER COLUMN visibility_scope SET NOT NULL");
         } catch (Exception exception) {
             log.debug("lobby visibility scope migration: {}", exception.getMessage());
+        }
+    }
+
+    private void migrateUsersProfilePicture() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_picture_url TEXT");
+        } catch (Exception exception) {
+            log.warn("Could not add users.profile_picture_url column: {}", exception.getMessage());
+        }
+
+        try {
+            jdbcTemplate.execute(
+                    "ALTER TABLE users ALTER COLUMN profile_picture_url TYPE TEXT USING profile_picture_url::TEXT"
+            );
+        } catch (Exception exception) {
+            log.warn("Could not widen users.profile_picture_url to TEXT: {}", exception.getMessage());
+        }
+
+        try {
+            var results = jdbcTemplate.queryForList(
+                    """
+                    SELECT data_type
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'users'
+                      AND column_name = 'profile_picture_url'
+                    """
+            );
+            if (results.isEmpty()) {
+                log.warn("users.profile_picture_url column was not found after migration");
+            } else {
+                String columnType = String.valueOf(results.get(0).get("data_type"));
+                if ("text".equalsIgnoreCase(columnType)) {
+                    log.info("Verified users.profile_picture_url column type: TEXT");
+                } else {
+                    log.error(
+                            "users.profile_picture_url has unsupported type '{}'. Profile pictures require TEXT.",
+                            columnType
+                    );
+                }
+            }
+        } catch (Exception exception) {
+            log.warn("Could not verify users.profile_picture_url column type: {}", exception.getMessage());
         }
     }
 

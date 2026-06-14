@@ -12,6 +12,7 @@ public record AuthResponse(
         boolean emailVerified,
         boolean onboardingComplete,
         List<String> preferredSports,
+        String profilePictureUrl,
         String accessToken,
         Long expiresInSeconds
 ) {
@@ -33,6 +34,7 @@ public record AuthResponse(
                 user.isEmailVerified(),
                 user.isOnboardingComplete(),
                 sports,
+                user.getProfilePictureUrl(),
                 accessToken,
                 expiresInSeconds
         );

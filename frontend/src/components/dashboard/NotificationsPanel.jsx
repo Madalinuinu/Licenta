@@ -129,52 +129,65 @@ export default function NotificationsPanel({ user, invites, onViewLobby, onAccep
           <p className="dashboard-panel__placeholder">No pending community notifications.</p>
         ) : (
           <div className="dashboard-social__requests">
-            {communityInvites.map((invite) => (
-              <div key={invite.id} className="dashboard-social__friend-row dashboard-social__invite-row">
-                <div className="dashboard-social__invite-text">
-                  <strong>@{invite.senderUsername}</strong> invited you to <em>{invite.communityName}</em>
-                </div>
-                <div className="dashboard-social__friend-actions notifications-panel__actions">
-                  <button
-                    type="button"
-                    className="button-secondary button-small"
-                    onClick={() => handleCommunityInviteDecision(invite, true)}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className="button-danger button-small notifications-panel__decline-btn"
-                    onClick={() => handleCommunityInviteDecision(invite, false)}
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            ))}
-            {communityJoinRequests.map((request) => (
-              <div key={request.id} className="dashboard-social__friend-row dashboard-social__invite-row">
-                <div className="dashboard-social__invite-text">
-                  <strong>@{request.requesterUsername}</strong> requested to join your community <em>{request.communityName}</em>
-                </div>
-                <div className="dashboard-social__friend-actions notifications-panel__actions">
-                  <button
-                    type="button"
-                    className="button-secondary button-small"
-                    onClick={() => handleCommunityJoinRequestDecision(request, true)}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className="button-danger button-small notifications-panel__decline-btn"
-                    onClick={() => handleCommunityJoinRequestDecision(request, false)}
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            ))}
+            {communityJoinRequests.length > 0 && (
+              <>
+                <p className="notifications-panel__subsection-title">Join requests for your communities</p>
+                {communityJoinRequests.map((request) => (
+                  <div key={request.id} className="dashboard-social__friend-row dashboard-social__invite-row">
+                    <div className="dashboard-social__invite-text">
+                      <strong>@{request.requesterUsername}</strong> requested to join your community{' '}
+                      <em>{request.communityName}</em>
+                    </div>
+                    <div className="dashboard-social__friend-actions notifications-panel__actions">
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleCommunityJoinRequestDecision(request, true)}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="button-danger button-small notifications-panel__decline-btn"
+                        onClick={() => handleCommunityJoinRequestDecision(request, false)}
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            {communityInvites.length > 0 && (
+              <>
+                {communityJoinRequests.length > 0 && (
+                  <p className="notifications-panel__subsection-title">Community invites</p>
+                )}
+                {communityInvites.map((invite) => (
+                  <div key={invite.id} className="dashboard-social__friend-row dashboard-social__invite-row">
+                    <div className="dashboard-social__invite-text">
+                      <strong>@{invite.senderUsername}</strong> invited you to <em>{invite.communityName}</em>
+                    </div>
+                    <div className="dashboard-social__friend-actions notifications-panel__actions">
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleCommunityInviteDecision(invite, true)}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="button-danger button-small notifications-panel__decline-btn"
+                        onClick={() => handleCommunityInviteDecision(invite, false)}
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         )}
       </section>

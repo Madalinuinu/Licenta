@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import CommunityAvatar from '../CommunityAvatar.jsx'
 import { listFriends, subscribeSocialUpdates } from '../../utils/friendRequestsStorage.js'
 import { listKnownUsers, subscribeKnownUsersUpdates } from '../../utils/knownUsersStorage.js'
 import { classifyVenuePricingFromLocation, getVenuePricingLabel, VENUE_PRICING } from '../../utils/venuePricing.js'
+import { buildSelectableEnglishSportLabels } from '../../utils/sportLabels.js'
 import {
   canCreatePoll,
   canCloseCommunityPoll,
@@ -15,6 +17,7 @@ import {
   BASIC_MEMBER_CUSTOM_ROLE_ID,
   createCommunity,
   createCommunityPoll,
+  deleteCommunity,
   getCommunityCustomRole,
   inviteToCommunity,
   joinCommunity,
@@ -22,7 +25,10 @@ import {
   leaveCommunity,
   listCommunities,
   getMyPendingCommunityJoinRequests,
+  getPendingCommunityJoinRequests,
+  getPendingCommunityJoinRequestsForCommunity,
   requestToJoinCommunity,
+  respondToCommunityJoinRequest,
   subscribeCommunitiesUpdates,
   updateCommunityMemberCustomRole,
   updateCommunitySettings,
@@ -43,22 +49,73 @@ const PERMISSION_OPTIONS = [
 
 const DEFAULT_ROLE_COLORS = ['#1f4fd6', '#8e44ad', '#16a085', '#e67e22', '#c0392b', '#2d98da']
 
-const FALLBACK_SPORTS = [
-  'Football',
-  'Basketball',
-  'Tennis',
-  'Volleyball',
-  'Running',
-  'Swimming',
-  'Workout',
-  'Gym',
-  'Climbing',
-]
-
 const DEFAULT_POLL_FORM = {
   question: '',
   options: ['', ''],
   allowMultipleAnswers: false,
+}
+
+const EMPTY_CREATE_FORM = {
+  name: '',
+  description: '',
+  joinPolicy: COMMUNITY_JOIN_POLICIES.OPEN,
+  sports: [],
+  customRoles: [],
+  pictureUrl: null,
+}
+
+function normalizeCustomRoles(roles) {
+  return (roles || [])
+    .map((role) => ({
+      id: String(role.id || ''),
+      name: String(role.name || '').trim(),
+      color: role.color || '#1f4fd6',
+      permissions: [...(role.permissions || [])].sort(),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+function getCommunityFormBaseline(community) {
+  return {
+    name: community.name || '',
+    description: community.description || '',
+    joinPolicy: community.joinPolicy || COMMUNITY_JOIN_POLICIES.OPEN,
+    sports: [...(community.sports || [])].sort(),
+    customRoles: community.customRoles || [],
+    pictureUrl: community.pictureUrl ?? null,
+  }
+}
+
+function areCommunityFormsEqual(left, right) {
+  return (
+    String(left.name || '').trim() === String(right.name || '').trim() &&
+    String(left.description || '').trim() === String(right.description || '').trim() &&
+    left.joinPolicy === right.joinPolicy &&
+    left.pictureUrl === right.pictureUrl &&
+    JSON.stringify([...(left.sports || [])].sort()) === JSON.stringify([...(right.sports || [])].sort()) &&
+    JSON.stringify(normalizeCustomRoles(left.customRoles)) ===
+      JSON.stringify(normalizeCustomRoles(right.customRoles))
+  )
+}
+
+function isCreateFormDirty(form, inviteFriendIds) {
+  return (
+    String(form.name || '').trim() !== '' ||
+    String(form.description || '').trim() !== '' ||
+    (form.sports || []).length > 0 ||
+    (form.customRoles || []).length > 0 ||
+    form.pictureUrl != null ||
+    (inviteFriendIds || []).length > 0 ||
+    form.joinPolicy !== COMMUNITY_JOIN_POLICIES.OPEN
+  )
+}
+
+function isEditFormDirty(community, editForms) {
+  const edited = editForms[community.id]
+  if (!edited) {
+    return false
+  }
+  return !areCommunityFormsEqual(getCommunityFormBaseline(community), edited)
 }
 
 export default function CommunitiesPanel({
@@ -83,13 +140,9 @@ export default function CommunitiesPanel({
   const [isPollComposerOpenByCommunity, setIsPollComposerOpenByCommunity] = useState({})
   const [sentFriendInvitesByCommunity, setSentFriendInvitesByCommunity] = useState({})
 
-  const [createForm, setCreateForm] = useState({
-    name: '',
-    description: '',
-    joinPolicy: COMMUNITY_JOIN_POLICIES.OPEN,
-    sports: [],
-    customRoles: [],
-  })
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM)
+  const [unsavedPrompt, setUnsavedPrompt] = useState(null)
+  const [leaveConfirmCommunity, setLeaveConfirmCommunity] = useState(null)
 
   const [editForms, setEditForms] = useState({})
   const [pollForms, setPollForms] = useState({})
@@ -120,19 +173,10 @@ export default function CommunitiesPanel({
     setIsMembersOpen(false)
   }, [expandedCommunityId])
 
-  const allSports = useMemo(() => {
-    const fromApi = (availableSports || []).map((sport) => sport?.displayName).filter(Boolean)
-    const merged = [...fromApi, ...FALLBACK_SPORTS]
-    const seen = new Set()
-    return merged.filter((sport) => {
-      const key = sport.toLowerCase()
-      if (seen.has(key)) {
-        return false
-      }
-      seen.add(key)
-      return true
-    })
-  }, [availableSports])
+  const allSports = useMemo(
+    () => buildSelectableEnglishSportLabels(availableSports),
+    [availableSports],
+  )
 
   const allCommunities = useMemo(() => {
     const all = listCommunities()
@@ -158,6 +202,19 @@ export default function CommunitiesPanel({
       return new Set()
     }
     return new Set(getMyPendingCommunityJoinRequests(user.userId).map((request) => request.communityId))
+  }, [refreshTick, user?.userId])
+
+  const pendingJoinRequestsByCommunityId = useMemo(() => {
+    if (!user?.userId) {
+      return new Map()
+    }
+    const grouped = new Map()
+    for (const request of getPendingCommunityJoinRequests(user.userId)) {
+      const current = grouped.get(request.communityId) || []
+      current.push(request)
+      grouped.set(request.communityId, current)
+    }
+    return grouped
   }, [refreshTick, user?.userId])
 
   const myCommunities = useMemo(() => {
@@ -195,7 +252,7 @@ export default function CommunitiesPanel({
 
   function getCommunityContext(community) {
     const members = community.members || []
-    const currentMember = members.find((member) => member.userId === user?.userId) ?? null
+    const currentMember = members.find((member) => String(member.userId) === String(user?.userId)) ?? null
     const role = currentMember?.role ?? null
     const isMember = Boolean(currentMember)
     const isOwner = role === COMMUNITY_ROLES.OWNER
@@ -282,6 +339,7 @@ export default function CommunitiesPanel({
         sports: createForm.sports,
         joinPolicy: createForm.joinPolicy,
         customRoles: createForm.customRoles || [],
+        pictureUrl: createForm.pictureUrl,
       })
 
       let invitesSentCount = 0
@@ -300,17 +358,10 @@ export default function CommunitiesPanel({
           })
           invitesSentCount += 1
         } catch {
-          // Ignore invite errors per user (already invited/already member/etc).
         }
       }
 
-      setCreateForm({
-        name: '',
-        description: '',
-        joinPolicy: COMMUNITY_JOIN_POLICIES.OPEN,
-        sports: [],
-        customRoles: [],
-      })
+      setCreateForm({ ...EMPTY_CREATE_FORM })
       setCreateInviteFriendIds([])
       setIsCreateInviteModalOpen(false)
       setIsCreateOpen(false)
@@ -357,6 +408,156 @@ export default function CommunitiesPanel({
     }
   }
 
+  function handleJoinRequestDecision(request, accept) {
+    if (!user?.userId || !request?.id) {
+      return
+    }
+    try {
+      respondToCommunityJoinRequest({
+        requestId: request.id,
+        hostUserId: user.userId,
+        accept,
+      })
+      setStatus(
+        accept
+          ? `@${request.requesterUsername} joined ${request.communityName}.`
+          : `Join request from @${request.requesterUsername} declined.`,
+      )
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  function openCommunity(communityId) {
+    setExpandedCommunityId(communityId)
+    setSettingsCommunityId('')
+  }
+
+  function resetCreateForm() {
+    setCreateForm({ ...EMPTY_CREATE_FORM })
+    setCreateInviteFriendIds([])
+    setIsCreateInviteModalOpen(false)
+    setIsCreateOpen(false)
+  }
+
+  function requestCloseCreate() {
+    if (isCreateFormDirty(createForm, createInviteFriendIds)) {
+      setUnsavedPrompt({ onConfirm: resetCreateForm })
+      return
+    }
+    resetCreateForm()
+  }
+
+  function clearEditForm(communityId) {
+    setEditForms((current) => {
+      const next = { ...current }
+      delete next[communityId]
+      return next
+    })
+  }
+
+  function requestBackFromSettings(community) {
+    if (isEditFormDirty(community, editForms)) {
+      setUnsavedPrompt({
+        onConfirm: () => {
+          clearEditForm(community.id)
+          setSettingsCommunityId('')
+        },
+      })
+      return
+    }
+    setSettingsCommunityId('')
+  }
+
+  function requestCloseCommunityView(community, isSettingsView) {
+    if (isSettingsView && isEditFormDirty(community, editForms)) {
+      setUnsavedPrompt({
+        onConfirm: () => {
+          clearEditForm(community.id)
+          setExpandedCommunityId('')
+          setSettingsCommunityId('')
+        },
+      })
+      return
+    }
+    setExpandedCommunityId('')
+    setSettingsCommunityId('')
+  }
+
+  function renderLeaveConfirmBanner() {
+    if (!leaveConfirmCommunity) {
+      return null
+    }
+
+    return (
+      <div className="communities-leave-confirm" role="alertdialog" aria-modal="true" aria-labelledby="leave-community-title">
+        <div className="communities-leave-confirm__content card">
+          <p id="leave-community-title">
+            Are you sure you want to leave <strong>{leaveConfirmCommunity.name}</strong>?
+          </p>
+          <div className="communities-row-actions communities-leave-confirm__actions">
+            <button type="button" className="button-danger button-small" onClick={confirmLeaveCommunity}>
+              Leave
+            </button>
+            <button type="button" className="button-secondary button-small" onClick={cancelLeaveCommunity}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function renderUnsavedChangesModal() {
+    if (!unsavedPrompt) {
+      return null
+    }
+
+    return (
+      <div className="communities-unsaved-modal" role="dialog" aria-modal="true" aria-labelledby="unsaved-changes-title">
+        <div className="communities-invite-modal__backdrop" onClick={() => setUnsavedPrompt(null)} />
+        <div className="communities-unsaved-modal__panel card">
+          <h4 id="unsaved-changes-title">Leave without saving?</h4>
+          <p>You have unsaved changes. If you leave now, your modifications will be lost.</p>
+          <div className="communities-row-actions communities-unsaved-modal__actions">
+            <button
+              type="button"
+              className="button-danger button-small"
+              onClick={() => {
+                unsavedPrompt.onConfirm?.()
+                setUnsavedPrompt(null)
+              }}
+            >
+              Leave without saving
+            </button>
+            <button type="button" className="button-secondary button-small" onClick={() => setUnsavedPrompt(null)}>
+              Keep editing
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function requestLeaveCommunity(community) {
+    if (!user?.userId || !community) {
+      return
+    }
+    setLeaveConfirmCommunity(community)
+  }
+
+  function cancelLeaveCommunity() {
+    setLeaveConfirmCommunity(null)
+  }
+
+  function confirmLeaveCommunity() {
+    if (!leaveConfirmCommunity) {
+      return
+    }
+    handleLeaveCommunity(leaveConfirmCommunity)
+    setLeaveConfirmCommunity(null)
+  }
+
   function handleLeaveCommunity(community) {
     if (!user?.userId) {
       return
@@ -376,15 +577,24 @@ export default function CommunitiesPanel({
   }
 
   function getOrCreateEditForm(community) {
-    return (
-      editForms[community.id] || {
-        name: community.name,
-        description: community.description || '',
-        joinPolicy: community.joinPolicy || COMMUNITY_JOIN_POLICIES.OPEN,
-        sports: community.sports || [],
-        customRoles: community.customRoles || [],
-      }
-    )
+    const edited = editForms[community.id]
+    const baseline = {
+      name: community.name,
+      description: community.description || '',
+      joinPolicy: community.joinPolicy || COMMUNITY_JOIN_POLICIES.OPEN,
+      sports: community.sports || [],
+      customRoles: community.customRoles || [],
+    }
+    if (!edited) {
+      return { ...baseline, pictureUrl: community.pictureUrl ?? null }
+    }
+    return {
+      ...baseline,
+      ...edited,
+      pictureUrl: Object.prototype.hasOwnProperty.call(edited, 'pictureUrl')
+        ? edited.pictureUrl
+        : community.pictureUrl ?? null,
+    }
   }
 
   function updateEditForm(communityId, field, value) {
@@ -396,6 +606,7 @@ export default function CommunitiesPanel({
           joinPolicy: sourceCommunity.joinPolicy || COMMUNITY_JOIN_POLICIES.OPEN,
           sports: sourceCommunity.sports || [],
           customRoles: sourceCommunity.customRoles || [],
+          pictureUrl: sourceCommunity.pictureUrl ?? null,
         }
       : {
           name: '',
@@ -403,6 +614,7 @@ export default function CommunitiesPanel({
           joinPolicy: COMMUNITY_JOIN_POLICIES.OPEN,
           sports: [],
           customRoles: [],
+          pictureUrl: null,
         }
     setEditForms((current) => ({
       ...current,
@@ -429,6 +641,7 @@ export default function CommunitiesPanel({
       return
     }
     const form = getOrCreateEditForm(community)
+    const edited = editForms[community.id]
     try {
       updateCommunitySettings({
         communityId: community.id,
@@ -438,10 +651,43 @@ export default function CommunitiesPanel({
         sports: form.sports || [],
         joinPolicy: form.joinPolicy,
         customRoles: form.customRoles || [],
+        pictureUrl:
+          edited && Object.prototype.hasOwnProperty.call(edited, 'pictureUrl') ? form.pictureUrl : undefined,
       })
+      clearEditForm(community.id)
       setStatus('Community settings updated.')
     } catch (settingsError) {
       setError(settingsError.message)
+    }
+  }
+
+  function handleDeleteCommunity(community) {
+    if (!user?.userId) {
+      return
+    }
+    const confirmed = window.confirm('Are you sure you want to remove this community?')
+    if (!confirmed) {
+      return
+    }
+    try {
+      deleteCommunity({
+        communityId: community.id,
+        actorId: user.userId,
+      })
+      setStatus('Community deleted.')
+      if (expandedCommunityId === community.id) {
+        setExpandedCommunityId('')
+      }
+      if (settingsCommunityId === community.id) {
+        setSettingsCommunityId('')
+      }
+      setEditForms((current) => {
+        const next = { ...current }
+        delete next[community.id]
+        return next
+      })
+    } catch (deleteError) {
+      setError(deleteError.message)
     }
   }
 
@@ -466,7 +712,7 @@ export default function CommunitiesPanel({
     if (!user?.userId || !targetMember?.userId) {
       return
     }
-    const confirmed = window.confirm('Sigur vrei sa elimini aceasta persoana?')
+    const confirmed = window.confirm('Are you sure you want to remove this person?')
     if (!confirmed) {
       return
     }
@@ -712,7 +958,6 @@ export default function CommunitiesPanel({
           [community.id]: [...currentIds, String(friend.friendId)],
         }
       })
-      // Keep modal open so user can continue inviting others.
       setIsInviteFriendsModalOpen(true)
       setStatus(`Invite sent to @${friend.friendUsername}.`)
     } catch (inviteError) {
@@ -758,8 +1003,10 @@ export default function CommunitiesPanel({
       .filter((friend) => !context.members.some((member) => String(member.userId) === String(friend.friendId)))
       .sort((a, b) => a.friendUsername.localeCompare(b.friendUsername))
     const alreadySentFriendInviteIds = new Set(sentFriendInvitesByCommunity[openedCommunity.id] || [])
+    const pendingJoinRequests = getPendingCommunityJoinRequestsForCommunity(openedCommunity.id)
 
     return (
+      <>
       <div className="dashboard-panel">
         <header className="dashboard-panel__header">
           <h2>Communities</h2>
@@ -772,8 +1019,15 @@ export default function CommunitiesPanel({
         {error && <p className="message error">{error}</p>}
 
         <section className="card dashboard-panel__card communities-panel__card">
-          <div className="section-header">
-            <h3>{openedCommunity.name}</h3>
+          <div className="section-header communities-section-header">
+            <div className="community-identity">
+              <CommunityAvatar
+                name={openedCommunity.name}
+                pictureUrl={openedCommunity.pictureUrl}
+                size="md"
+              />
+              <h3>{openedCommunity.name}</h3>
+            </div>
             <div className="communities-row-actions">
               {context.canEdit && !isSettingsView && (
                 <button
@@ -788,7 +1042,7 @@ export default function CommunitiesPanel({
                 <button
                   type="button"
                   className="button-secondary button-small"
-                  onClick={() => setSettingsCommunityId('')}
+                  onClick={() => requestBackFromSettings(openedCommunity)}
                 >
                   Back to community
                 </button>
@@ -796,10 +1050,7 @@ export default function CommunitiesPanel({
               <button
                 type="button"
                 className="button-secondary button-small"
-                onClick={() => {
-                  setExpandedCommunityId('')
-                  setSettingsCommunityId('')
-                }}
+                onClick={() => requestCloseCommunityView(openedCommunity, isSettingsView)}
                 aria-label="Close community view"
               >
                 ×
@@ -844,7 +1095,7 @@ export default function CommunitiesPanel({
           )}
           {context.isMember && context.role !== COMMUNITY_ROLES.OWNER && (
             <div className="communities-row-actions">
-              <button type="button" className="button-danger button-small" onClick={() => handleLeaveCommunity(openedCommunity)}>
+              <button type="button" className="button-danger button-small" onClick={() => requestLeaveCommunity(openedCommunity)}>
                 Leave
               </button>
             </div>
@@ -856,6 +1107,22 @@ export default function CommunitiesPanel({
                 <section className="communities-block">
                   <h5>Community settings</h5>
                   <div className="communities-form communities-form--compact">
+                    <div className="community-avatar-field">
+                      <CommunityAvatar
+                        name={editForm.name ?? openedCommunity.name}
+                        pictureUrl={editForm.pictureUrl}
+                        editable
+                        showRemove
+                        size="lg"
+                        onPictureChange={(nextPictureUrl) =>
+                          updateEditForm(openedCommunity.id, 'pictureUrl', nextPictureUrl)
+                        }
+                        onError={setError}
+                      />
+                      <p className="community-avatar-field__hint">
+                        Optional community picture. Leave empty to use the default group icon.
+                      </p>
+                    </div>
                     <input
                       type="text"
                       value={editForm.name ?? openedCommunity.name}
@@ -967,6 +1234,15 @@ export default function CommunitiesPanel({
                     <button type="button" className="button-secondary button-small" onClick={() => saveCommunitySettings(openedCommunity)}>
                       Save settings
                     </button>
+                    {context.isOwner && (
+                      <button
+                        type="button"
+                        className="button-danger button-small communities-delete-btn"
+                        onClick={() => handleDeleteCommunity(openedCommunity)}
+                      >
+                        Delete community
+                      </button>
+                    )}
                   </div>
                 </section>
               </div>
@@ -975,6 +1251,46 @@ export default function CommunitiesPanel({
             )
           ) : context.isMember ? (
             <div className="communities-item__body">
+              {context.isOwner && (
+                <section className="communities-block">
+                  <h5>
+                    Join requests
+                    {pendingJoinRequests.length > 0 && (
+                      <span className="badge communities-notification-badge">{pendingJoinRequests.length}</span>
+                    )}
+                  </h5>
+                  {pendingJoinRequests.length === 0 ? (
+                    <p className="dashboard-panel__placeholder">No pending join requests.</p>
+                  ) : (
+                    <div className="dashboard-social__requests">
+                      {pendingJoinRequests.map((request) => (
+                        <div key={request.id} className="dashboard-social__friend-row dashboard-social__invite-row">
+                          <div className="dashboard-social__invite-text">
+                            <strong>@{request.requesterUsername}</strong> requested to join this community
+                          </div>
+                          <div className="dashboard-social__friend-actions notifications-panel__actions">
+                            <button
+                              type="button"
+                              className="button-secondary button-small"
+                              onClick={() => handleJoinRequestDecision(request, true)}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              className="button-danger button-small notifications-panel__decline-btn"
+                              onClick={() => handleJoinRequestDecision(request, false)}
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {context.canInvite && (
                 <section className="communities-block">
                   <div className="communities-inline-invite">
@@ -1342,10 +1658,14 @@ export default function CommunitiesPanel({
           </div>
         )}
       </div>
+      {renderLeaveConfirmBanner()}
+      {renderUnsavedChangesModal()}
+      </>
     )
   }
 
   return (
+    <>
     <div className="dashboard-panel">
       <header className="dashboard-panel__header">
         <h2>Communities</h2>
@@ -1365,6 +1685,22 @@ export default function CommunitiesPanel({
           </button>
         ) : (
           <form className="communities-form" onSubmit={handleCreateCommunity}>
+            <div className="community-avatar-field">
+              <CommunityAvatar
+                name={createForm.name || 'Community'}
+                pictureUrl={createForm.pictureUrl}
+                editable
+                showRemove
+                size="lg"
+                onPictureChange={(nextPictureUrl) =>
+                  setCreateForm((current) => ({ ...current, pictureUrl: nextPictureUrl }))
+                }
+                onError={setError}
+              />
+              <p className="community-avatar-field__hint">
+                Optional community picture. You can skip this and use the default group icon.
+              </p>
+            </div>
             <input
               type="text"
               placeholder="Community name"
@@ -1480,11 +1816,9 @@ export default function CommunitiesPanel({
                 <InviteFriendsIcon />
               </button>
             </div>
-            <div className="communities-row-actions">
-              <button type="submit" className="communities-create-btn">
-                Create community
-              </button>
-              <button type="button" className="button-secondary button-small" onClick={() => setIsCreateOpen(false)}>
+            <div className="communities-row-actions communities-form-actions">
+              <button type="submit">Create community</button>
+              <button type="button" className="button-secondary" onClick={requestCloseCreate}>
                 Cancel
               </button>
             </div>
@@ -1544,11 +1878,29 @@ export default function CommunitiesPanel({
           <div className="communities-list">
             {myCommunities.map((community) => {
               const context = getCommunityContext(community)
+              const pendingCount = pendingJoinRequestsByCommunityId.get(community.id)?.length ?? 0
               return (
                 <article key={`my-${community.id}`} className="communities-item">
                   <div className="communities-item__header">
-                    <div>
-                      <h4>{community.name}</h4>
+                    <div className="community-identity community-identity--list">
+                      <CommunityAvatar
+                        name={community.name}
+                        pictureUrl={community.pictureUrl}
+                        size="sm"
+                      />
+                      <div>
+                      <h4>
+                        <button
+                          type="button"
+                          className="communities-item__name-btn"
+                          onClick={() => openCommunity(community.id)}
+                        >
+                          {community.name}
+                        </button>
+                        {context.isOwner && pendingCount > 0 && (
+                          <span className="badge communities-notification-badge">{pendingCount}</span>
+                        )}
+                      </h4>
                       <div className="communities-badges">
                         <span
                           className="badge"
@@ -1558,15 +1910,13 @@ export default function CommunitiesPanel({
                         </span>
                         <span className="badge badge-muted">{context.members.length} members</span>
                       </div>
+                      </div>
                     </div>
-                    <div className="communities-row-actions">
+                    <div className="communities-row-actions communities-row-actions--my">
                       <button
                         type="button"
-                        className="button-secondary button-small"
-                        onClick={() => {
-                          setExpandedCommunityId(community.id)
-                          setSettingsCommunityId('')
-                        }}
+                        className="button-secondary communities-open-btn"
+                        onClick={() => openCommunity(community.id)}
                       >
                         Open
                       </button>
@@ -1600,8 +1950,22 @@ export default function CommunitiesPanel({
               return (
                 <article key={community.id} className="communities-item">
                   <div className="communities-item__header">
-                    <div>
-                      <h4>{community.name}</h4>
+                    <div className="community-identity community-identity--list">
+                      <CommunityAvatar
+                        name={community.name}
+                        pictureUrl={community.pictureUrl}
+                        size="sm"
+                      />
+                      <div>
+                      <h4>
+                        <button
+                          type="button"
+                          className="communities-item__name-btn"
+                          onClick={() => openCommunity(community.id)}
+                        >
+                          {community.name}
+                        </button>
+                      </h4>
                       {community.description && <p className="communities-item__description">{community.description}</p>}
                       <div className="communities-badges">
                         <span className="badge badge-muted">{context.members.length} members</span>
@@ -1614,16 +1978,14 @@ export default function CommunitiesPanel({
                           </span>
                         ))}
                       </div>
+                      </div>
                     </div>
 
-                    <div className="communities-row-actions">
+                    <div className="communities-row-actions communities-row-actions--browse">
                       <button
                         type="button"
-                        className="button-secondary button-small"
-                        onClick={() => {
-                          setExpandedCommunityId(community.id)
-                          setSettingsCommunityId('')
-                        }}
+                        className="button-secondary button-small communities-open-btn"
+                        onClick={() => openCommunity(community.id)}
                       >
                         Open
                       </button>
@@ -1647,8 +2009,8 @@ export default function CommunitiesPanel({
                           {context.role !== COMMUNITY_ROLES.OWNER && (
                             <button
                               type="button"
-                              className="button-danger button-small"
-                              onClick={() => handleLeaveCommunity(community)}
+                              className="button-danger button-small communities-leave-btn"
+                              onClick={() => requestLeaveCommunity(community)}
                             >
                               Leave
                             </button>
@@ -1664,6 +2026,9 @@ export default function CommunitiesPanel({
         )}
       </section>
     </div>
+    {renderLeaveConfirmBanner()}
+    {renderUnsavedChangesModal()}
+    </>
   )
 }
 

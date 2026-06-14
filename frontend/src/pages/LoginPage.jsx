@@ -38,7 +38,7 @@ export default function LoginPage() {
       const message = loginError.message.toLowerCase()
       if (message.includes('email not verified')) {
         setError(
-          `${loginError.message} Poti continua verificarea din pagina de inregistrare.`,
+          `${loginError.message} You can continue verification on the registration page.`,
         )
         return
       }
@@ -54,27 +54,27 @@ export default function LoginPage() {
       {error && <p className="message error">{error}</p>}
       <input
         type="text"
-            placeholder="Username sau email"
+            placeholder="Username or email"
         value={form.username}
         onChange={(event) => updateField('username', event.target.value)}
         required
       />
       <input
         type="password"
-        placeholder="Parola"
+        placeholder="Password"
         value={form.password}
         onChange={(event) => updateField('password', event.target.value)}
         required
       />
       <button type="submit" disabled={isSubmitting}>
-        {isSubmitting ? 'Se autentifica...' : 'Login'}
+        {isSubmitting ? 'Signing in...' : 'Login'}
       </button>
       <p className="hint">
-        Nu ai cont? <Link to="/register">Inregistreaza-te</Link>
+        Don&apos;t have an account? <Link to="/register">Sign up</Link>
       </p>
       {error.toLowerCase().includes('email not verified') && (
         <p className="hint">
-          <Link to="/register?step=verify">Continua verificarea emailului</Link>
+          <Link to="/register?step=verify">Continue email verification</Link>
         </p>
       )}
     </form>

@@ -25,7 +25,7 @@ export default function SignInPage() {
 
   useEffect(() => {
     if (consumeSessionExpiredFlag()) {
-      setSessionNotice('Sesiunea a expirat. Te rugam sa te autentifici din nou.')
+      setSessionNotice('Your session has expired. Please sign in again.')
     }
   }, [])
 
@@ -131,11 +131,11 @@ export default function SignInPage() {
         storeLoginLock(until)
         setLockUntilMs(until)
         setNowMs(Date.now())
-        setError('Prea multe incercari. Incearca din nou in 5 minute.')
+        setError('Too many attempts. Try again in 5 minutes.')
         return
       }
       if (message.includes('email not verified')) {
-        setError(`${loginError.message} Poti continua verificarea din pagina de inregistrare.`)
+        setError(`${loginError.message} You can continue verification on the registration page.`)
         return
       }
       setError(rawMessage)
@@ -161,7 +161,7 @@ export default function SignInPage() {
       {error && <p className="signin-card__message signin-card__message--error">{error}</p>}
       {isLoginLocked && (
         <p className="signin-card__message signin-card__message--error">
-          Reincearca in {lockCountdown.label}.
+          Try again in {lockCountdown.label}.
         </p>
       )}
 

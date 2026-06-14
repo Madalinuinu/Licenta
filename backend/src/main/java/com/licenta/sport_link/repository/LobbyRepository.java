@@ -21,4 +21,18 @@ public interface LobbyRepository extends JpaRepository<Lobby, Long> {
 
     @Query("SELECT DISTINCT l FROM Lobby l JOIN l.memberships m WHERE m.user.id = :userId")
     List<Lobby> findLobbiesWithParticipant(@Param("userId") Long userId);
+
+    @Query("""
+            SELECT COUNT(l) > 0 FROM Lobby l
+            WHERE l.creator.id = :creatorId
+              AND l.dateTime = :dateTime
+              AND l.dateTime > :now
+              AND (:excludeLobbyId IS NULL OR l.id <> :excludeLobbyId)
+            """)
+    boolean existsActiveLobbyByCreatorAndDateTime(
+            @Param("creatorId") Long creatorId,
+            @Param("dateTime") LocalDateTime dateTime,
+            @Param("now") LocalDateTime now,
+            @Param("excludeLobbyId") Long excludeLobbyId
+    );
 }

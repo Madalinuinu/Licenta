@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
+import ProfilePanel from './ProfilePanel.jsx'
 import {
   acceptFriendRequest,
+  blockUser,
   declineFriendRequest,
   getPendingIncomingRequests,
   getPendingOutgoingRequests,
   getPendingRelationship,
+  isBlockedRelationship,
+  listBlockedUsers,
   listFriends,
+  removeFriend,
   sendFriendRequest,
   subscribeSocialUpdates,
+  unblockUser,
 } from '../../utils/friendRequestsStorage.js'
 import { listKnownUsers, subscribeKnownUsersUpdates } from '../../utils/knownUsersStorage.js'
 import { getOnlineUserIds, subscribePresenceUpdates } from '../../utils/presenceStorage.js'
 
-export default function FriendsPanel({ user, profile, activeLobbies }) {
+export default function FriendsPanel({ user, profile, activeLobbies, onMessageUser }) {
   const [query, setQuery] = useState('')
-  const [, setRefreshTick] = useState(0)
+  const [viewedUserId, setViewedUserId] = useState(null)
+  const [viewedFriendUsername, setViewedFriendUsername] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
     const unsubSocial = subscribeSocialUpdates(() => setRefreshTick((v) => v + 1))
@@ -49,7 +57,12 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
     }
 
     return Array.from(merged.values()).sort((a, b) => a.friendUsername.localeCompare(b.friendUsername))
-  }, [profile?.friends, user])
+  }, [profile?.friends, user, refreshTick])
+
+  const blockedUsers = useMemo(
+    () => (user ? listBlockedUsers(user.userId) : []),
+    [user, refreshTick],
+  )
 
   const incoming = user ? getPendingIncomingRequests(user.userId) : []
   const outgoing = user ? getPendingOutgoingRequests(user.userId) : []
@@ -94,10 +107,72 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
       if (friendUsernameSet.has(candidateUsername)) {
         return false
       }
+      if (isBlockedRelationship(user.userId, candidate.id).isBlocked) {
+        return false
+      }
       return true
     })
     return all.sort((a, b) => a.username.localeCompare(b.username)).slice(0, 12)
   }, [activeLobbies, friends, query, user])
+
+  function handleOpenProfile(userId, friendUsername = '') {
+    if (!userId) {
+      return
+    }
+    setViewedUserId(String(userId))
+    setViewedFriendUsername(friendUsername)
+  }
+
+  function handleBackToFriendsList() {
+    setViewedUserId(null)
+    setViewedFriendUsername('')
+  }
+
+  function handleRemoveFriend(friend) {
+    if (!user?.userId || !friend?.friendId) {
+      return
+    }
+    removeFriend({ userId: user.userId, friendId: friend.friendId })
+    if (String(viewedUserId) === String(friend.friendId)) {
+      setViewedUserId(null)
+      setViewedFriendUsername('')
+    }
+  }
+
+  function handleBlockFriend(friend) {
+    if (!user?.userId || !friend?.friendId) {
+      return
+    }
+    blockUser({
+      blockerId: user.userId,
+      blockerUsername: user.username,
+      blockedId: friend.friendId,
+      blockedUsername: friend.friendUsername,
+    })
+    if (String(viewedUserId) === String(friend.friendId)) {
+      setViewedUserId(null)
+      setViewedFriendUsername('')
+    }
+  }
+
+  function handleUnblock(blockedUser) {
+    if (!user?.userId || !blockedUser?.blockedId) {
+      return
+    }
+    unblockUser({ blockerId: user.userId, blockedId: blockedUser.blockedId })
+  }
+
+  if (viewedUserId) {
+    return (
+      <ProfilePanel
+        viewedUserId={viewedUserId}
+        viewedFriendUsername={viewedFriendUsername}
+        onBack={handleBackToFriendsList}
+        backLabel="Back to friends"
+        onMessage={onMessageUser}
+      />
+    )
+  }
 
   return (
     <div className="dashboard-panel">
@@ -107,7 +182,7 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
       </header>
 
       <section className="card dashboard-panel__card">
-        <h3>Search players</h3>
+        <h3>Search people</h3>
         <input
           type="search"
           placeholder="Search by username..."
@@ -126,7 +201,13 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
 
               return (
                 <div key={candidate.id} className="friends-search-row">
-                  <span className="dashboard-social__friend-name">{candidate.username}</span>
+                  <button
+                    type="button"
+                    className="username-link-btn dashboard-social__friend-name friends-search-row__profile"
+                    onClick={() => handleOpenProfile(candidate.id, candidate.username)}
+                  >
+                    {candidate.username}
+                  </button>
                   <div className="friends-search-actions">
                     {relation.isFriend && <span className="badge">Friend</span>}
                     {relation.outgoingPending && <span className="badge badge-muted">Requested</span>}
@@ -178,7 +259,13 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
           <div className="friends-search-results">
             {incoming.map((request) => (
               <div key={request.id} className="friends-search-row">
-                <span className="dashboard-social__friend-name">{request.senderUsername}</span>
+                <button
+                  type="button"
+                  className="username-link-btn dashboard-social__friend-name friends-search-row__profile"
+                  onClick={() => handleOpenProfile(request.senderId, request.senderUsername)}
+                >
+                  {request.senderUsername}
+                </button>
                 <div className="friends-search-actions">
                   <button
                     type="button"
@@ -209,14 +296,79 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
           <div className="friends-search-results">
             {friends.map((friend) => (
               <div key={`${friend.friendId ?? 'na'}-${friend.friendUsername}`} className="friends-search-row">
-                <span className="dashboard-social__friend-name">{friend.friendUsername}</span>
-                <span
-                  className={`badge ${
-                    friend.friendId && onlineIds.has(friend.friendId) ? 'badge-online' : 'badge-offline'
-                  }`}
+                <button
+                  type="button"
+                  className="username-link-btn dashboard-social__friend-name friends-search-row__profile"
+                  onClick={() => handleOpenProfile(friend.friendId, friend.friendUsername)}
+                  disabled={!friend.friendId}
                 >
-                  {friend.friendId && onlineIds.has(friend.friendId) ? 'Online' : 'Offline'}
-                </span>
+                  {friend.friendUsername}
+                </button>
+                <div className="friends-search-actions">
+                  <span
+                    className={`badge ${
+                      friend.friendId && onlineIds.has(friend.friendId) ? 'badge-online' : 'badge-offline'
+                    }`}
+                  >
+                    {friend.friendId && onlineIds.has(friend.friendId) ? 'Online' : 'Offline'}
+                  </span>
+                  {friend.friendId && (
+                    <>
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => onMessageUser?.(friend.friendId, friend.friendUsername)}
+                      >
+                        Message
+                      </button>
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleRemoveFriend(friend)}
+                      >
+                        Remove
+                      </button>
+                      <button
+                        type="button"
+                        className="button-danger button-small"
+                        onClick={() => handleBlockFriend(friend)}
+                      >
+                        Block
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card dashboard-panel__card">
+        <h3>Block list</h3>
+        {blockedUsers.length === 0 ? (
+          <p className="dashboard-panel__placeholder">You have not blocked anyone.</p>
+        ) : (
+          <div className="friends-search-results">
+            {blockedUsers.map((blockedUser) => (
+              <div key={blockedUser.blockedId} className="friends-search-row">
+                <button
+                  type="button"
+                  className="username-link-btn dashboard-social__friend-name friends-search-row__profile"
+                  onClick={() => handleOpenProfile(blockedUser.blockedId, blockedUser.blockedUsername)}
+                >
+                  {blockedUser.blockedUsername}
+                </button>
+                <div className="friends-search-actions">
+                  <span className="badge badge-muted">Blocked</span>
+                  <button
+                    type="button"
+                    className="button-secondary button-small"
+                    onClick={() => handleUnblock(blockedUser)}
+                  >
+                    Unblock
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -229,7 +381,13 @@ export default function FriendsPanel({ user, profile, activeLobbies }) {
           <div className="friends-search-results">
             {outgoing.map((request) => (
               <div key={request.id} className="friends-search-row">
-                <span className="dashboard-social__friend-name">{request.receiverUsername}</span>
+                <button
+                  type="button"
+                  className="username-link-btn dashboard-social__friend-name friends-search-row__profile"
+                  onClick={() => handleOpenProfile(request.receiverId, request.receiverUsername)}
+                >
+                  {request.receiverUsername}
+                </button>
                 <span className="badge badge-muted">Requested</span>
               </div>
             ))}

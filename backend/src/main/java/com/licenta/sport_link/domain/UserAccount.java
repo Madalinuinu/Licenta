@@ -15,6 +15,8 @@ import jakarta.persistence.Table;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "users")
@@ -50,6 +52,10 @@ public class UserAccount {
     @CollectionTable(name = "user_preferred_sports", joinColumns = @JoinColumn(name = "user_id"))
     @Column(name = "sport")
     private Set<Sport> preferredSports = new HashSet<>();
+
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "profile_picture_url")
+    private String profilePictureUrl;
 
     public Long getId() {
         return id;
@@ -117,6 +123,14 @@ public class UserAccount {
 
     public void setPreferredSports(Set<Sport> preferredSports) {
         this.preferredSports = preferredSports != null ? preferredSports : new HashSet<>();
+    }
+
+    public String getProfilePictureUrl() {
+        return profilePictureUrl;
+    }
+
+    public void setProfilePictureUrl(String profilePictureUrl) {
+        this.profilePictureUrl = profilePictureUrl;
     }
 
     @Override

@@ -70,7 +70,13 @@ export function AuthProvider({ children }) {
         setUser(nextUser)
       },
       updateUser(nextUser) {
-        const merged = { ...(user ?? {}), ...nextUser }
+        const { accessToken, expiresInSeconds, ...rest } = nextUser ?? {}
+        const merged = {
+          ...(user ?? {}),
+          ...rest,
+          ...(accessToken != null ? { accessToken } : {}),
+          ...(expiresInSeconds != null ? { expiresInSeconds } : {}),
+        }
         persistUser(merged)
         if (user?.userId && user.userId !== merged?.userId) {
           markUserOffline(user.userId)
@@ -87,7 +93,6 @@ export function AuthProvider({ children }) {
         try {
           await logoutUser()
         } catch {
-          // Clear local session even if server logout fails.
         }
         markUserOffline(user?.userId)
         clearPersistedUser()

@@ -41,5 +41,5 @@ export function consumeSessionExpiredFlag() {
 }
 
 export function isSessionExpiredError(message) {
-  return typeof message === 'string' && message.toLowerCase().includes('sesiune expirata')
+  return typeof message === 'string' && message.toLowerCase().includes('session expired')
 }

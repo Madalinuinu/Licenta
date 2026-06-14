@@ -11,6 +11,7 @@ import ProfilePanel from '../components/dashboard/ProfilePanel.jsx'
 import LobbyDetailPanel from '../components/LobbyDetailPanel.jsx'
 import UserQuickProfileModal from '../components/UserQuickProfileModal.jsx'
 import LobbyInvitePopup from '../components/LobbyInvitePopup.jsx'
+import CommunityJoinRequestPopup from '../components/CommunityJoinRequestPopup.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
   createLobby,
@@ -22,13 +23,15 @@ import {
 } from '../sportlinkApi.js'
 import { isSessionExpiredError } from '../utils/tokenUtils.js'
 import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+import { saveCachedProfilePicture } from '../utils/profilePictureCache.js'
 import {
   declineLobbyInvite,
   getPendingIncomingLobbyInvites,
   markLobbyInviteAccepted,
   subscribeLobbyInvitesUpdates,
 } from '../utils/lobbyInvitesStorage.js'
-import { listCommunities, subscribeCommunitiesUpdates } from '../utils/communitiesStorage.js'
+import { listCommunities, getPendingCommunityInvites, getPendingCommunityJoinRequests, respondToCommunityJoinRequest, subscribeCommunitiesUpdates } from '../utils/communitiesStorage.js'
+import { areFriends, listFriends } from '../utils/friendRequestsStorage.js'
 
 const VALID_SECTIONS = new Set(['lobbies', 'notifications', 'discover-sports', 'communities', 'profile', 'friends'])
 
@@ -36,7 +39,7 @@ export default function HomePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { user, logout } = useAuth()
+  const { user, logout, updateUser } = useAuth()
 
   const [activeSection, setActiveSection] = useState(() => {
     const section = searchParams.get('section')
@@ -53,10 +56,12 @@ export default function HomePage() {
   const [selectedLobbyId, setSelectedLobbyId] = useState(null)
   const [quickProfileUserId, setQuickProfileUserId] = useState(null)
   const [chatLobbyId, setChatLobbyId] = useState(null)
+  const [chatFriend, setChatFriend] = useState(null)
   const [isSocialCollapsed, setIsSocialCollapsed] = useState(false)
   const [inviteTick, setInviteTick] = useState(0)
   const [communitiesTick, setCommunitiesTick] = useState(0)
   const [hiddenInviteIds, setHiddenInviteIds] = useState([])
+  const [hiddenJoinRequestIds, setHiddenJoinRequestIds] = useState([])
   const [filters, setFilters] = useState({
     sport: '',
     search: '',
@@ -94,6 +99,24 @@ export default function HomePage() {
     return getPendingIncomingLobbyInvites(user.userId)
   }, [inviteTick, user?.userId])
 
+  const pendingCommunityInvites = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return getPendingCommunityInvites(user.userId)
+  }, [communitiesTick, user?.userId])
+
+  const pendingCommunityJoinRequests = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return getPendingCommunityJoinRequests(user.userId)
+  }, [communitiesTick, user?.userId])
+
+  const notificationCount = useMemo(() => {
+    return pendingLobbyInvites.length + pendingCommunityInvites.length + pendingCommunityJoinRequests.length
+  }, [pendingLobbyInvites, pendingCommunityInvites, pendingCommunityJoinRequests])
+
   const myCommunities = useMemo(() => {
     if (!user?.userId) {
       return []
@@ -108,6 +131,10 @@ export default function HomePage() {
   const activeInvitePopup = useMemo(() => {
     return pendingLobbyInvites.find((invite) => !hiddenInviteIds.includes(invite.id)) ?? null
   }, [pendingLobbyInvites, hiddenInviteIds])
+
+  const activeJoinRequestPopup = useMemo(() => {
+    return pendingCommunityJoinRequests.find((request) => !hiddenJoinRequestIds.includes(request.id)) ?? null
+  }, [pendingCommunityJoinRequests, hiddenJoinRequestIds])
 
   const refreshLobbies = useCallback(async () => {
     if (!user?.accessToken) {
@@ -181,7 +208,15 @@ export default function HomePage() {
     }
 
     getUserProfile(user.userId)
-      .then(setProfile)
+      .then((loadedProfile) => {
+        setProfile(loadedProfile)
+        if (loadedProfile.profilePictureUrl) {
+          saveCachedProfilePicture(user.userId, loadedProfile.profilePictureUrl)
+        }
+        if (loadedProfile.profilePictureUrl !== user.profilePictureUrl) {
+          updateUser({ profilePictureUrl: loadedProfile.profilePictureUrl ?? null })
+        }
+      })
       .catch((loadError) => {
         if (!isSessionExpiredError(loadError.message)) {
           setGlobalError(loadError.message)
@@ -198,6 +233,12 @@ export default function HomePage() {
   useEffect(() => {
     setHiddenInviteIds((current) => current.filter((id) => pendingLobbyInvites.some((invite) => invite.id === id)))
   }, [pendingLobbyInvites])
+
+  useEffect(() => {
+    setHiddenJoinRequestIds((current) =>
+      current.filter((id) => pendingCommunityJoinRequests.some((request) => request.id === id)),
+    )
+  }, [pendingCommunityJoinRequests])
 
   useEffect(() => {
     if (!successMessage) {
@@ -237,28 +278,36 @@ export default function HomePage() {
     setQuickProfileUserId(userId)
   }
 
-  function handleMessageUser(targetUserId) {
+  function handleMessageUser(targetUserId, friendUsername = '') {
     if (!user?.userId || !targetUserId) {
       return
     }
 
-    const sharedLobby = (activeLobbies ?? []).find(
-      (lobby) =>
-        Array.isArray(lobby.participantIds) &&
-        lobby.participantIds.includes(user.userId) &&
-        lobby.participantIds.includes(targetUserId),
-    )
-
-    if (!sharedLobby) {
-      setGlobalError('You can message this player from a shared lobby chat.')
+    if (Number(targetUserId) === Number(user.userId)) {
       return
     }
 
+    if (!areFriends(user.userId, targetUserId)) {
+      setGlobalError('You can only message friends.')
+      return
+    }
+
+    const friend = listFriends(user.userId).find(
+      (candidate) => String(candidate.friendId) === String(targetUserId),
+    )
+
     setGlobalError('')
-    setSuccessMessage('Shared lobby opened. You can message in lobby chat.')
-    setActiveSection('lobbies')
-    setSelectedLobbyId(sharedLobby.id)
+    setChatLobbyId(null)
+    setChatFriend({
+      friendId: Number(targetUserId),
+      friendUsername: friendUsername || friend?.friendUsername || 'Friend',
+    })
+    setIsSocialCollapsed(false)
     setQuickProfileUserId(null)
+  }
+
+  function handleCloseFriendChat() {
+    setChatFriend(null)
   }
 
   function updateFilter(field, value) {
@@ -299,9 +348,12 @@ export default function HomePage() {
   }
 
   function handleOpenChat(lobbyId) {
-    setChatLobbyId(null)
+    setChatFriend(null)
+    setChatLobbyId(lobbyId ?? null)
     setActiveSection('lobbies')
-    setSelectedLobbyId(lobbyId)
+    if (lobbyId) {
+      setSelectedLobbyId(lobbyId)
+    }
   }
 
   async function clearUser() {
@@ -449,6 +501,51 @@ export default function HomePage() {
     setHiddenInviteIds((current) => (current.includes(inviteId) ? current : [...current, inviteId]))
   }
 
+  function handleAcceptCommunityJoinRequest(request) {
+    if (!request || !user?.userId) {
+      return
+    }
+    try {
+      respondToCommunityJoinRequest({
+        requestId: request.id,
+        hostUserId: user.userId,
+        accept: true,
+      })
+      setSuccessMessage(`@${request.requesterUsername} joined ${request.communityName}.`)
+      setHiddenJoinRequestIds((current) => current.filter((id) => id !== request.id))
+    } catch (error) {
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
+    }
+  }
+
+  function handleDeclineCommunityJoinRequest(request) {
+    if (!request || !user?.userId) {
+      return
+    }
+    try {
+      respondToCommunityJoinRequest({
+        requestId: request.id,
+        hostUserId: user.userId,
+        accept: false,
+      })
+      setSuccessMessage(`Join request from @${request.requesterUsername} declined.`)
+      setHiddenJoinRequestIds((current) => current.filter((id) => id !== request.id))
+    } catch (error) {
+      if (!isSessionExpiredError(error.message)) {
+        setGlobalError(error.message)
+      }
+    }
+  }
+
+  function handleDismissJoinRequestPopup(requestId) {
+    if (!requestId) {
+      return
+    }
+    setHiddenJoinRequestIds((current) => (current.includes(requestId) ? current : [...current, requestId]))
+  }
+
   let mainContent
   if (activeSection === 'profile') {
     const profileUserId = searchParams.get('profileUserId')
@@ -477,7 +574,14 @@ export default function HomePage() {
       />
     )
   } else if (activeSection === 'friends') {
-    mainContent = <FriendsPanel user={user} profile={profile} activeLobbies={activeLobbies} />
+    mainContent = (
+      <FriendsPanel
+        user={user}
+        profile={profile}
+        activeLobbies={activeLobbies}
+        onMessageUser={handleMessageUser}
+      />
+    )
   } else if (selectedLobbyId) {
     mainContent = (
       <LobbyDetailPanel
@@ -521,6 +625,7 @@ export default function HomePage() {
         activeSection={activeSection}
         onSelect={handleSelectSection}
         onLogout={clearUser}
+        notificationCount={notificationCount}
       />
 
       <div className="dashboard__main">
@@ -535,6 +640,9 @@ export default function HomePage() {
         myLobbies={myLobbies}
         activeLobbies={activeLobbies}
         chatLobbyId={chatLobbyId}
+        chatFriend={chatFriend}
+        onOpenFriendChat={handleMessageUser}
+        onCloseFriendChat={handleCloseFriendChat}
         onOpenProfile={() => handleOpenProfileUser(null)}
         onOpenUserProfile={handleOpenUserCard}
         onToggleChat={handleOpenChat}
@@ -542,6 +650,7 @@ export default function HomePage() {
           handleSelectSection('lobbies')
           setSelectedLobbyId(lobbyId)
           setChatLobbyId(null)
+          setChatFriend(null)
         }}
         onLogout={clearUser}
         isCollapsed={isSocialCollapsed}
@@ -566,6 +675,15 @@ export default function HomePage() {
           onViewLobby={handleViewLobbyFromInvite}
           onAccept={handleAcceptLobbyInvite}
           onDecline={handleDeclineLobbyInvite}
+        />
+      )}
+
+      {activeJoinRequestPopup && (
+        <CommunityJoinRequestPopup
+          request={activeJoinRequestPopup}
+          onDismiss={handleDismissJoinRequestPopup}
+          onAccept={handleAcceptCommunityJoinRequest}
+          onDecline={handleDeclineCommunityJoinRequest}
         />
       )}
     </div>

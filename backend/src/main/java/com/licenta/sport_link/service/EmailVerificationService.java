@@ -168,36 +168,36 @@ public class EmailVerificationService {
     private void sendRegistrationEmail(String toEmail, String code) {
         sendHtmlEmail(
                 toEmail,
-                "Cod verificare SportLink",
-                buildEmailHtml("Verificare cont", "Codul tau de verificare SportLink este:", code,
-                        "Daca nu ai creat un cont SportLink, ignora acest email.")
+                "SportLink verification code",
+                buildEmailHtml("Account verification", "Your SportLink verification code is:", code,
+                        "If you did not create a SportLink account, ignore this email.")
         );
     }
 
     private void sendPasswordChangeEmail(String toEmail, String code) {
         sendHtmlEmail(
                 toEmail,
-                "Cod schimbare parola SportLink",
-                buildEmailHtml("Schimbare parola", "Codul tau pentru schimbarea parolei este:", code,
-                        "Daca nu ai solicitat schimbarea parolei, ignora acest email.")
+                "SportLink password change code",
+                buildEmailHtml("Password change", "Your password change code is:", code,
+                        "If you did not request a password change, ignore this email.")
         );
     }
 
     private void sendPasswordResetEmail(String toEmail, String code) {
         sendHtmlEmail(
                 toEmail,
-                "Resetare parola SportLink",
-                buildEmailHtml("Resetare parola", "Codul tau pentru resetarea parolei este:", code,
-                        "Daca nu ai solicitat resetarea parolei, ignora acest email.")
+                "SportLink password reset",
+                buildEmailHtml("Password reset", "Your password reset code is:", code,
+                        "If you did not request a password reset, ignore this email.")
         );
     }
 
     private void sendEmailChangeEmail(String toEmail, String code) {
         sendHtmlEmail(
                 toEmail,
-                "Confirmare email nou SportLink",
-                buildEmailHtml("Schimbare email", "Codul tau pentru confirmarea noului email este:", code,
-                        "Daca nu ai solicitat schimbarea emailului, ignora acest email.")
+                "SportLink new email confirmation",
+                buildEmailHtml("Email change", "Your new email confirmation code is:", code,
+                        "If you did not request an email change, ignore this email.")
         );
     }
 
@@ -228,7 +228,7 @@ public class EmailVerificationService {
     private String buildEmailHtml(String title, String intro, String code, String footer) {
         return """
                 <!DOCTYPE html>
-                <html lang="ro">
+                <html lang="en">
                 <head>
                   <meta charset="UTF-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -250,7 +250,7 @@ public class EmailVerificationService {
                               <div style="display:inline-block;padding:20px 32px;background:#f4f7ff;border:2px dashed #1f4fd6;border-radius:12px;margin:0 auto 24px;">
                                 <p style="margin:0;font-size:36px;font-weight:800;letter-spacing:0.28em;color:#1f4fd6;">%s</p>
                               </div>
-                              <p style="margin:0;font-size:14px;color:#5a6472;">Codul expira in <strong>%d minute</strong>.</p>
+                              <p style="margin:0;font-size:14px;color:#5a6472;">The code expires in <strong>%d minutes</strong>.</p>
                             </td>
                           </tr>
                           <tr>

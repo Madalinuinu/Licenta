@@ -7,7 +7,7 @@ const NAV_ITEMS = [
   { id: 'friends', label: 'Friends' },
 ]
 
-export default function DashboardSidebar({ activeSection, onSelect, onLogout }) {
+export default function DashboardSidebar({ activeSection, onSelect, onLogout, notificationCount = 0 }) {
   return (
     <aside className="dashboard-sidebar">
       <div className="dashboard-sidebar__brand">
@@ -22,7 +22,12 @@ export default function DashboardSidebar({ activeSection, onSelect, onLogout }) 
             className={`dashboard-sidebar__link ${activeSection === item.id ? 'is-active' : ''}`}
             onClick={() => onSelect(item.id)}
           >
-            {item.label}
+            <span className="dashboard-sidebar__link-label">{item.label}</span>
+            {item.id === 'notifications' && notificationCount > 0 && (
+              <span className="dashboard-sidebar__badge" aria-label={`${notificationCount} pending notifications`}>
+                {notificationCount}
+              </span>
+            )}
           </button>
         ))}
       </nav>

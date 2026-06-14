@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { lobbyMatchesPreferences } from '../../utils/sportLabels.js'
+import {
+  lobbyMatchesPreferences,
+  normalizeSportLabelToEnglish,
+} from '../../utils/sportLabels.js'
 import { classifyVenuePricingFromLocation, getVenuePricingLabel, VENUE_PRICING } from '../../utils/venuePricing.js'
 import LocationMapPicker, { CURATED_BRASOV_VENUES } from './LocationMapPicker.jsx'
 
@@ -600,43 +603,6 @@ function normalizeSportsToEnglish(sports) {
     }
   }
   return Array.from(uniqueByLabel.values()).sort((a, b) => a.displayName.localeCompare(b.displayName))
-}
-
-function normalizeSportLabelToEnglish(label) {
-  const value = (label ?? '').trim().toLowerCase()
-  if (!value) {
-    return ''
-  }
-
-  const map = {
-    fotbal: 'Football',
-    football: 'Football',
-    baschet: 'Basketball',
-    basketball: 'Basketball',
-    volei: 'Volleyball',
-    volleyball: 'Volleyball',
-    tenis: 'Tennis',
-    tennis: 'Tennis',
-    handbal: 'Handball',
-    handball: 'Handball',
-    rugby: 'Rugby',
-    badminton: 'Badminton',
-    squash: 'Squash',
-    alergare: 'Running',
-    running: 'Running',
-    inot: 'Swimming',
-    înot: 'Swimming',
-    swimming: 'Swimming',
-    workout: 'Workout',
-    gym: 'Gym',
-    climbing: 'Climbing',
-    catarare: 'Climbing',
-    cățărare: 'Climbing',
-    escalada: 'Climbing',
-    escaladă: 'Climbing',
-  }
-
-  return map[value] ?? label
 }
 
 function toSportKey(label) {

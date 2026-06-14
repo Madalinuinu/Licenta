@@ -13,10 +13,13 @@ function loadState() {
   const raw = localStorage.getItem(STORAGE_KEY)
   const parsed = raw ? safeParse(raw) : null
   if (!parsed || typeof parsed !== 'object') {
-    return { requests: [] }
+    return { requests: [], blocks: [] }
   }
   if (!Array.isArray(parsed.requests)) {
-    return { requests: [] }
+    return { requests: [], blocks: [] }
+  }
+  if (!Array.isArray(parsed.blocks)) {
+    parsed.blocks = []
   }
   return parsed
 }
@@ -46,6 +49,37 @@ function isAcceptedFriend(state, userIdA, userIdB) {
   })
 }
 
+function isBlockedByUser(state, blockerId, blockedId) {
+  return state.blocks.some(
+    (entry) => entry.blockerId === blockerId && entry.blockedId === blockedId,
+  )
+}
+
+function isEitherBlocked(state, userIdA, userIdB) {
+  return (
+    isBlockedByUser(state, userIdA, userIdB) ||
+    isBlockedByUser(state, userIdB, userIdA)
+  )
+}
+
+function clearRelationshipRequests(state, userIdA, userIdB) {
+  let changed = false
+  for (const request of state.requests) {
+    const matchesPair =
+      (request.senderId === userIdA && request.receiverId === userIdB) ||
+      (request.senderId === userIdB && request.receiverId === userIdA)
+    if (!matchesPair) {
+      continue
+    }
+    if (request.status === 'pending' || request.status === 'accepted') {
+      request.status = 'removed'
+      request.updatedAt = new Date().toISOString()
+      changed = true
+    }
+  }
+  return changed
+}
+
 export function listFriends(userId) {
   const state = loadState()
   const friends = new Map()
@@ -53,13 +87,40 @@ export function listFriends(userId) {
   for (const r of state.requests) {
     if (r.status !== 'accepted') continue
     if (r.senderId === userId) {
+      if (isEitherBlocked(state, userId, r.receiverId)) continue
       friends.set(r.receiverId, { friendId: r.receiverId, friendUsername: r.receiverUsername })
     } else if (r.receiverId === userId) {
+      if (isEitherBlocked(state, userId, r.senderId)) continue
       friends.set(r.senderId, { friendId: r.senderId, friendUsername: r.senderUsername })
     }
   }
 
   return Array.from(friends.values())
+}
+
+export function listBlockedUsers(userId) {
+  const state = loadState()
+  return state.blocks
+    .filter((entry) => entry.blockerId === userId)
+    .map((entry) => ({
+      blockedId: entry.blockedId,
+      blockedUsername: entry.blockedUsername,
+    }))
+    .sort((a, b) => a.blockedUsername.localeCompare(b.blockedUsername))
+}
+
+export function isBlockedRelationship(userIdA, userIdB) {
+  if (!userIdA || !userIdB) {
+    return { blockedByMe: false, blockedByOther: false, isBlocked: false }
+  }
+  const state = loadState()
+  const blockedByMe = isBlockedByUser(state, userIdA, userIdB)
+  const blockedByOther = isBlockedByUser(state, userIdB, userIdA)
+  return {
+    blockedByMe,
+    blockedByOther,
+    isBlocked: blockedByMe || blockedByOther,
+  }
 }
 
 export function getPendingIncomingRequests(userId) {
@@ -81,6 +142,10 @@ export function sendFriendRequest({ senderId, senderUsername, receiverId, receiv
   if (!senderId || !receiverId || senderId === receiverId) return
 
   const state = loadState()
+
+  if (isEitherBlocked(state, senderId, receiverId)) {
+    return
+  }
 
   if (isAcceptedFriend(state, senderId, receiverId)) {
     return
@@ -138,21 +203,109 @@ export function declineFriendRequest({ senderId, receiverId }) {
   if (changed) saveState(state)
 }
 
+export function removeFriend({ userId, friendId }) {
+  if (!userId || !friendId || userId === friendId) {
+    return
+  }
+
+  const state = loadState()
+  if (clearRelationshipRequests(state, userId, friendId)) {
+    saveState(state)
+  }
+}
+
+export function blockUser({ blockerId, blockerUsername, blockedId, blockedUsername }) {
+  if (!blockerId || !blockedId || blockerId === blockedId) {
+    return
+  }
+
+  const state = loadState()
+  let changed = clearRelationshipRequests(state, blockerId, blockedId)
+
+  if (!isBlockedByUser(state, blockerId, blockedId)) {
+    state.blocks.push({
+      id: `${Date.now()}:${blockerId}->${blockedId}`,
+      blockerId,
+      blockerUsername,
+      blockedId,
+      blockedUsername,
+      createdAt: new Date().toISOString(),
+    })
+    changed = true
+  }
+
+  if (changed) {
+    saveState(state)
+  }
+}
+
+export function unblockUser({ blockerId, blockedId }) {
+  if (!blockerId || !blockedId) {
+    return
+  }
+
+  const state = loadState()
+  const nextBlocks = state.blocks.filter(
+    (entry) => !(entry.blockerId === blockerId && entry.blockedId === blockedId),
+  )
+
+  if (nextBlocks.length !== state.blocks.length) {
+    state.blocks = nextBlocks
+    saveState(state)
+  }
+}
+
 export function getPendingRelationship({ currentUserId, otherUserId }) {
   const state = loadState()
   if (!currentUserId || !otherUserId) {
-    return { isFriend: false, incomingPending: false, outgoingPending: false }
+    return {
+      isFriend: false,
+      incomingPending: false,
+      outgoingPending: false,
+      blockedByMe: false,
+      blockedByOther: false,
+      isBlocked: false,
+    }
+  }
+
+  const blockedByMe = isBlockedByUser(state, currentUserId, otherUserId)
+  const blockedByOther = isBlockedByUser(state, otherUserId, currentUserId)
+  const isBlocked = blockedByMe || blockedByOther
+
+  if (isBlocked) {
+    return {
+      isFriend: false,
+      incomingPending: false,
+      outgoingPending: false,
+      blockedByMe,
+      blockedByOther,
+      isBlocked,
+    }
   }
 
   const isFriend = isAcceptedFriend(state, currentUserId, otherUserId)
   if (isFriend) {
-    return { isFriend: true, incomingPending: false, outgoingPending: false }
+    return {
+      isFriend: true,
+      incomingPending: false,
+      outgoingPending: false,
+      blockedByMe: false,
+      blockedByOther: false,
+      isBlocked: false,
+    }
   }
 
   const incomingPending = getPendingRelationshipRequest(state, otherUserId, currentUserId) !== null
   const outgoingPending = getPendingRelationshipRequest(state, currentUserId, otherUserId) !== null
 
-  return { isFriend: false, incomingPending, outgoingPending }
+  return {
+    isFriend: false,
+    incomingPending,
+    outgoingPending,
+    blockedByMe: false,
+    blockedByOther: false,
+    isBlocked: false,
+  }
 }
 
 export function subscribeSocialUpdates(onUpdate) {

@@ -113,7 +113,7 @@ export default function RegisterWizard() {
 
   async function handleCompleteOnboarding() {
     if (!draft?.userId) {
-      setError('Sesiunea de inregistrare a expirat. Incepe din nou.')
+      setError('Registration session expired. Start over.')
       return
     }
 
@@ -126,7 +126,7 @@ export default function RegisterWizard() {
       })
       login(response)
       clearRegistrationDraft()
-      navigate('/home', { state: { successMessage: `Bine ai venit, ${response.username}!` } })
+      navigate('/home', { state: { successMessage: `Welcome, ${response.username}!` } })
     } catch (submitError) {
       setError(submitError.message)
     } finally {

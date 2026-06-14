@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getUserProfile } from '../sportlinkApi.js'
+import ProfileAvatar from './ProfileAvatar.jsx'
+import { getUserPublicSummary } from '../sportlinkApi.js'
 import { isSessionExpiredError } from '../utils/tokenUtils.js'
 import { listKnownUsers } from '../utils/knownUsersStorage.js'
 import {
   acceptFriendRequest,
+  blockUser,
   declineFriendRequest,
   getPendingRelationship,
+  removeFriend,
   sendFriendRequest,
+  subscribeSocialUpdates,
+  unblockUser,
 } from '../utils/friendRequestsStorage.js'
 import { hasPendingLobbyInvite, sendLobbyInvite } from '../utils/lobbyInvitesStorage.js'
 
@@ -22,6 +27,11 @@ export default function UserQuickProfileModal({
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [selectedLobbyId, setSelectedLobbyId] = useState('')
+  const [socialTick, setSocialTick] = useState(0)
+
+  useEffect(() => {
+    return subscribeSocialUpdates(() => setSocialTick((value) => value + 1))
+  }, [])
 
   useEffect(() => {
     if (!targetUserId) {
@@ -29,7 +39,7 @@ export default function UserQuickProfileModal({
     }
     setError('')
     setStatus('')
-    getUserProfile(targetUserId)
+    getUserPublicSummary(targetUserId)
       .then((response) => {
         setProfile(response)
       })
@@ -57,7 +67,7 @@ export default function UserQuickProfileModal({
         currentUserId: user?.userId,
         otherUserId: targetUserId,
       }),
-    [user?.userId, targetUserId, status],
+    [user?.userId, targetUserId, status, socialTick],
   )
 
   const invitableLobbies = useMemo(() => {
@@ -134,7 +144,6 @@ export default function UserQuickProfileModal({
 
   const displayName = profile?.name || profile?.username || 'Player'
   const displayUsername = profile?.username ? `@${profile.username}` : ''
-  const avatarLetter = displayName.trim().charAt(0).toUpperCase() || 'P'
 
   return (
     <div className="user-quick-profile-overlay" onClick={onClose}>
@@ -150,9 +159,11 @@ export default function UserQuickProfileModal({
         {status && <p className="message success">{status}</p>}
 
         <div className="user-quick-profile-modal__identity">
-          <div className="user-quick-profile-modal__avatar" aria-hidden="true">
-            {avatarLetter}
-          </div>
+          <ProfileAvatar
+            name={displayName}
+            profilePictureUrl={profile?.profilePictureUrl}
+            size="md"
+          />
           <div className="user-quick-profile-modal__identity-text">
             <p className="user-quick-profile-modal__name">
               {displayName}
@@ -164,11 +175,14 @@ export default function UserQuickProfileModal({
         {profile?.bio && <p className="profile-bio">{profile.bio}</p>}
 
         <div className="user-quick-profile-modal__actions">
-          <button type="button" className="button-secondary button-small" onClick={() => onMessage?.(targetUserId)}>
-            Message
-          </button>
+          {relation.isFriend && (
+            <button type="button" className="button-secondary button-small" onClick={() => onMessage?.(targetUserId, profile?.username)}>
+              Message
+            </button>
+          )}
 
           {relation.outgoingPending && <span className="badge badge-muted">Friend request sent</span>}
+          {relation.blockedByMe && <span className="badge badge-muted">Blocked</span>}
 
           {relation.incomingPending && (
             <>
@@ -195,7 +209,37 @@ export default function UserQuickProfileModal({
             </>
           )}
 
-          {!relation.isFriend && !relation.outgoingPending && !relation.incomingPending && (
+          {relation.isFriend && (
+            <>
+              <button
+                type="button"
+                className="button-secondary button-small"
+                onClick={() => {
+                  removeFriend({ userId: user.userId, friendId: targetUserId })
+                  setStatus('Friend removed.')
+                }}
+              >
+                Remove friend
+              </button>
+              <button
+                type="button"
+                className="button-danger button-small"
+                onClick={() => {
+                  blockUser({
+                    blockerId: user.userId,
+                    blockerUsername: user.username,
+                    blockedId: targetUserId,
+                    blockedUsername: profile?.username ?? 'Player',
+                  })
+                  setStatus('Player blocked.')
+                }}
+              >
+                Block
+              </button>
+            </>
+          )}
+
+          {!relation.isFriend && !relation.outgoingPending && !relation.incomingPending && !relation.isBlocked && (
             <button
               type="button"
               className="button-secondary button-small"
@@ -210,6 +254,19 @@ export default function UserQuickProfileModal({
               }}
             >
               Send friend request
+            </button>
+          )}
+
+          {relation.blockedByMe && (
+            <button
+              type="button"
+              className="button-secondary button-small"
+              onClick={() => {
+                unblockUser({ blockerId: user.userId, blockedId: targetUserId })
+                setStatus('Player unblocked.')
+              }}
+            >
+              Unblock
             </button>
           )}
         </div>

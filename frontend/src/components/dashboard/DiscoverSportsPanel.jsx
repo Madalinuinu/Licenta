@@ -82,7 +82,7 @@ const SPORT_DETAILS = {
       'Use progressive overload week by week.',
     ],
     rules: ['Control descents and avoid dropping from bars when crowded.'],
-    fallbackLocations: ['Parcul Tractorul - Street Workout', 'Aleea Mercur Calisthenics Park'],
+    fallbackLocations: ['Parcul Tractorul - Street Workout', 'Parc Calisthenics Aleea Mercur'],
   },
   gym: {
     overview: 'Strength and conditioning training with structured progression.',
@@ -92,7 +92,7 @@ const SPORT_DETAILS = {
       'Rest 2-3 minutes on heavy sets for better quality reps.',
     ],
     rules: ['Use spotters on heavy lifts and rerack all equipment.'],
-    fallbackLocations: ['Dr.FIT Brașov', '18GYM Coresi'],
+    fallbackLocations: ['Dr.FIT Brașov', '18GYM Coresi', 'World Class AFI Brașov', 'Evolution Fitness'],
   },
   climbing: {
     overview: 'Technical sport combining grip strength, planning, and mobility.',
@@ -135,7 +135,7 @@ export default function DiscoverSportsPanel({ availableSports = [] }) {
           const details = SPORT_DETAILS[sport.key] ?? createGenericDetails(sport.displayName)
           const curatedLocations = CURATED_BRASOV_VENUES[sport.key] ?? []
           const visibleLocations = curatedLocations.length
-            ? curatedLocations.slice(0, 4).map((item) => item.label)
+            ? curatedLocations.map((item) => item.label)
             : details.fallbackLocations
 
           return (
@@ -174,7 +174,7 @@ export default function DiscoverSportsPanel({ availableSports = [] }) {
                   </div>
 
                   <section className="discover-sport-card__locations">
-                    <h4>Locations in Brasov</h4>
+                    <h4>Locatii in Brașov</h4>
                     <ul>
                       {visibleLocations.map((location) => (
                         <li key={location}>{location}</li>

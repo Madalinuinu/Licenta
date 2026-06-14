@@ -2,7 +2,7 @@ import { isAuthRelatedForbidden, markSessionExpired } from './utils/tokenUtils.j
 import { clearPersistedUser, clearRegistrationDraft, loadPersistedUser } from './utils/userStorage.js'
 
 export const AUTH_EXPIRED_EVENT = 'sportlink:auth-expired'
-export const SESSION_EXPIRED_MESSAGE = 'Sesiune expirata. Te rugam sa te autentifici din nou.'
+export const SESSION_EXPIRED_MESSAGE = 'Session expired. Please sign in again.'
 
 export function notifyAuthExpired() {
   clearPersistedUser()
@@ -43,7 +43,7 @@ async function request(path, options = {}) {
     })
   } catch {
     throw new Error(
-      'Nu s-a putut contacta serverul. Verifica ca backend-ul ruleaza (port 8080) si reporneste aplicatia.',
+      'Could not reach the server. Make sure the backend is running (port 8080) and restart the app.',
     )
   }
 
@@ -163,6 +163,21 @@ export function updateUsername(payload) {
   })
 }
 
+export function updateProfilePicture(payload) {
+  return request('/api/users/profile-picture', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getUserPublicSummary(userId) {
+  const normalizedId = Number(userId)
+  if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+    return Promise.reject(new Error('Invalid user id.'))
+  }
+  return request(`/api/users/${normalizedId}/summary`)
+}
+
 export function initiatePasswordChange(userId) {
   return request(`/api/users/${userId}/password-change/init`, {
     method: 'POST',
@@ -235,12 +250,12 @@ const ALLOWED_SPORT_CODES = [
 ]
 
 const FALLBACK_SPORT_LABELS = {
-  FOOTBALL: 'Fotbal',
-  BASKETBALL: 'Baschet',
-  TENNIS: 'Tenis',
-  VOLLEYBALL: 'Volei',
-  RUNNING: 'Alergare',
-  SWIMMING: 'Inot',
+  FOOTBALL: 'Football',
+  BASKETBALL: 'Basketball',
+  TENNIS: 'Tennis',
+  VOLLEYBALL: 'Volleyball',
+  RUNNING: 'Running',
+  SWIMMING: 'Swimming',
   WORKOUT: 'Workout',
   GYM: 'Gym',
   CLIMBING: 'Climbing',
@@ -293,7 +308,7 @@ export async function kickParticipant(lobbyId, targetUserId) {
     })
   } catch {
     throw new Error(
-      'Nu s-a putut contacta serverul. Verifica ca backend-ul ruleaza (port 8080) si reporneste aplicatia.',
+      'Could not reach the server. Make sure the backend is running (port 8080) and restart the app.',
     )
   }
 
@@ -334,7 +349,7 @@ export async function leaveLobby(lobbyId, userId) {
     })
   } catch {
     throw new Error(
-      'Nu s-a putut contacta serverul. Verifica ca backend-ul ruleaza (port 8080) si reporneste aplicatia.',
+      'Could not reach the server. Make sure the backend is running (port 8080) and restart the app.',
     )
   }
 

@@ -14,6 +14,9 @@ const PAID_KEYWORDS = [
   'sports center',
   'arena',
   'club',
+  'baza sportiva',
+  'bază sportivă',
+  'rezerv',
 ]
 
 const FREE_KEYWORDS = ['parc', 'park', 'stadion', 'stadium', 'teren public', 'public']
@@ -30,7 +33,6 @@ export function classifyVenuePricing({ label = '', tags = null } = {}) {
     return VENUE_PRICING.FREE
   }
 
-  // Default to free for unknown places so public outdoor venues stay visible as free.
   return VENUE_PRICING.FREE
 }
 

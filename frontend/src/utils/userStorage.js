@@ -1,10 +1,23 @@
 import { isTokenExpired, markSessionExpired } from './tokenUtils.js'
+import { loadCachedProfilePicture, saveCachedProfilePicture } from './profilePictureCache.js'
 
 const USER_KEY = 'sportlink_user'
 const REGISTRATION_KEY = 'sportlink_registration'
 
+function buildPersistedUserPayload(user) {
+  const { profilePictureUrl, ...rest } = user ?? {}
+  const payload = { ...rest }
+
+  if (profilePictureUrl) {
+    payload.hasProfilePicture = true
+  } else if (profilePictureUrl === null) {
+    payload.hasProfilePicture = false
+  }
+
+  return payload
+}
+
 export function loadPersistedUser() {
-  // Keep auth per-tab so different tabs can use different accounts.
   const persisted = sessionStorage.getItem(USER_KEY)
   if (!persisted) {
     return null
@@ -17,6 +30,14 @@ export function loadPersistedUser() {
       markSessionExpired()
       return null
     }
+
+    const cachedPicture = loadCachedProfilePicture(user?.userId)
+    if (cachedPicture) {
+      user.profilePictureUrl = cachedPicture
+    } else if (user?.hasProfilePicture === false) {
+      user.profilePictureUrl = null
+    }
+
     return user
   } catch {
     sessionStorage.removeItem(USER_KEY)
@@ -25,7 +46,34 @@ export function loadPersistedUser() {
 }
 
 export function persistUser(user) {
-  sessionStorage.setItem(USER_KEY, JSON.stringify(user))
+  if (!user) {
+    sessionStorage.removeItem(USER_KEY)
+    return
+  }
+
+  if (user.profilePictureUrl !== undefined) {
+    saveCachedProfilePicture(user.userId, user.profilePictureUrl ?? null)
+  }
+
+  const payload = buildPersistedUserPayload(user)
+
+  try {
+    sessionStorage.setItem(USER_KEY, JSON.stringify(payload))
+  } catch {
+    const minimalPayload = {
+      userId: user.userId,
+      username: user.username,
+      name: user.name,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      onboardingComplete: user.onboardingComplete,
+      preferredSports: user.preferredSports,
+      accessToken: user.accessToken,
+      expiresInSeconds: user.expiresInSeconds,
+      hasProfilePicture: Boolean(user.profilePictureUrl),
+    }
+    sessionStorage.setItem(USER_KEY, JSON.stringify(minimalPayload))
+  }
 }
 
 export function clearPersistedUser() {

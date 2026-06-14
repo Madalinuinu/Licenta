@@ -65,6 +65,29 @@ function saveState(state) {
   window.dispatchEvent(new CustomEvent(COMMUNITIES_UPDATED_EVENT))
 }
 
+const MAX_COMMUNITY_PICTURE_LENGTH = 700_000
+
+function validateCommunityPicture(pictureUrl) {
+  if (!pictureUrl) {
+    return null
+  }
+  if (typeof pictureUrl !== 'string') {
+    throw new Error('Community picture must be an image.')
+  }
+  if (pictureUrl.length > MAX_COMMUNITY_PICTURE_LENGTH) {
+    throw new Error('Community picture is too large.')
+  }
+  const normalized = pictureUrl.toLowerCase()
+  if (
+    !normalized.startsWith('data:image/jpeg;base64,') &&
+    !normalized.startsWith('data:image/png;base64,') &&
+    !normalized.startsWith('data:image/webp;base64,')
+  ) {
+    throw new Error('Community picture must be a JPG, PNG or WebP image.')
+  }
+  return pictureUrl
+}
+
 export function listCommunities() {
   return loadState().communities
 }
@@ -77,6 +100,7 @@ export function createCommunity({
   sports = [],
   joinPolicy = COMMUNITY_JOIN_POLICIES.OPEN,
   customRoles = [],
+  pictureUrl = null,
 }) {
   if (!ownerId || !ownerUsername) {
     throw new Error('Invalid owner for community creation.')
@@ -102,6 +126,7 @@ export function createCommunity({
     name: normalizedName,
     description: (description || '').trim(),
     sports: uniqueNonEmptyStrings(sports),
+    pictureUrl: validateCommunityPicture(pictureUrl),
     joinPolicy:
       joinPolicy === COMMUNITY_JOIN_POLICIES.INVITE_ONLY
         ? COMMUNITY_JOIN_POLICIES.INVITE_ONLY
@@ -135,6 +160,7 @@ export function updateCommunitySettings({
   sports = [],
   joinPolicy,
   customRoles = [],
+  pictureUrl,
 }) {
   const state = loadState()
   const community = state.communities.find((item) => item.id === communityId)
@@ -165,6 +191,9 @@ export function updateCommunitySettings({
   community.name = nextName
   community.description = (description || '').trim()
   community.sports = uniqueNonEmptyStrings(sports)
+  if (pictureUrl !== undefined) {
+    community.pictureUrl = validateCommunityPicture(pictureUrl)
+  }
   community.joinPolicy =
     joinPolicy === COMMUNITY_JOIN_POLICIES.INVITE_ONLY
       ? COMMUNITY_JOIN_POLICIES.INVITE_ONLY
@@ -184,6 +213,28 @@ export function updateCommunitySettings({
 
   saveState(state)
   return community
+}
+
+export function deleteCommunity({ communityId, actorId }) {
+  if (!communityId || !actorId) {
+    return
+  }
+
+  const state = loadState()
+  const community = state.communities.find((item) => item.id === communityId)
+  if (!community) {
+    throw new Error('Community not found.')
+  }
+
+  const actor = findMember(community, actorId)
+  if (!actor || actor.role !== COMMUNITY_ROLES.OWNER) {
+    throw new Error('Only the community owner can delete this community.')
+  }
+
+  state.communities = state.communities.filter((item) => item.id !== communityId)
+  state.invites = state.invites.filter((invite) => invite.communityId !== communityId)
+  state.joinRequests = state.joinRequests.filter((request) => request.communityId !== communityId)
+  saveState(state)
 }
 
 export function joinCommunity({ communityId, userId, username }) {
@@ -352,7 +403,7 @@ export function getPendingCommunityInvites(userId) {
   }
   const state = loadState()
   return state.invites
-    .filter((invite) => invite.receiverId === userId && invite.status === 'pending')
+    .filter((invite) => String(invite.receiverId) === String(userId) && invite.status === 'pending')
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
 }
 
@@ -391,6 +442,16 @@ export function getPendingCommunityJoinRequests(hostUserId) {
   const state = loadState()
   return state.joinRequests
     .filter((request) => String(request.hostId) === String(hostUserId) && request.status === 'pending')
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+}
+
+export function getPendingCommunityJoinRequestsForCommunity(communityId) {
+  if (!communityId) {
+    return []
+  }
+  const state = loadState()
+  return state.joinRequests
+    .filter((request) => request.communityId === communityId && request.status === 'pending')
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
 }
 
@@ -652,7 +713,10 @@ function ensureMember(community, { userId, username, role }) {
 }
 
 function findMember(community, userId) {
-  return (community.members || []).find((member) => member.userId === userId) ?? null
+  if (!userId) {
+    return null
+  }
+  return (community.members || []).find((member) => String(member.userId) === String(userId)) ?? null
 }
 
 function canManageCommunitySettings(community, member) {

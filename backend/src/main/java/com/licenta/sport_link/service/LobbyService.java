@@ -49,6 +49,7 @@ public class LobbyService {
     @Transactional
     public LobbyResponse createLobby(CreateLobbyRequest request) {
         validateCreateLobbyRequest(request);
+        ensureCreatorHasNoLobbyAtDateTime(request.creatorId(), request.dateTime(), null);
 
         UserAccount creator = getUserOrThrow(request.creatorId());
         LocalDateTime now = LocalDateTime.now();
@@ -133,7 +134,9 @@ public class LobbyService {
             lobby.setLocationLat(null);
             lobby.setLocationLon(null);
         }
-        lobby.setDateTime(request.dateTime());
+        LocalDateTime nextDateTime = request.dateTime();
+        ensureCreatorHasNoLobbyAtDateTime(lobby.getCreator().getId(), nextDateTime, lobbyId);
+        lobby.setDateTime(nextDateTime);
 
         Lobby saved = lobbyRepository.save(lobby);
         Set<Sport> preferredSports = resolvePreferredSports(hostUserId);
@@ -378,6 +381,20 @@ public class LobbyService {
 
     private void ensureLobbyIsJoinable(Lobby lobby) {
         ensureLobbyIsActive(lobby);
+    }
+
+    private void ensureCreatorHasNoLobbyAtDateTime(Long creatorId, LocalDateTime dateTime, Long excludeLobbyId) {
+        if (lobbyRepository.existsActiveLobbyByCreatorAndDateTime(
+                creatorId,
+                dateTime,
+                LocalDateTime.now(),
+                excludeLobbyId
+        )) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "You already have a lobby scheduled at this date and time"
+            );
+        }
     }
 
     private UserAccount getUserOrThrow(Long userId) {
