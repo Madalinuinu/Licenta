@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import LocationMapPicker, { CURATED_BRASOV_VENUES } from './LocationMapPicker.jsx'
+import LocationMapPicker from './LocationMapPicker.jsx'
 
 const DEFAULT_SPORTS = [
   { code: 'FOOTBALL', displayName: 'Football' },
@@ -22,7 +22,6 @@ const SPORT_DETAILS = {
       'Hydrate every 15-20 minutes in warm weather matches.',
     ],
     rules: ['Avoid dangerous tackles and always call fouls clearly in casual games.'],
-    fallbackLocations: ['Stadionul Municipal, Brașov', 'Parcul Sportiv Brașov'],
   },
   basketball: {
     overview: 'Explosive sport that builds speed, balance, and decision making.',
@@ -32,7 +31,6 @@ const SPORT_DETAILS = {
       'Communicate screens and switches loudly with your team.',
     ],
     rules: ['No pushing and no hand checking on drives in friendly games.'],
-    fallbackLocations: ['Sala Sporturilor Brașov', 'Parcul Sportiv Brașov'],
   },
   tennis: {
     overview: 'Individual or doubles sport with focus on timing, footwork, and consistency.',
@@ -42,7 +40,6 @@ const SPORT_DETAILS = {
       'Change grips only if needed; simplicity helps under fatigue.',
     ],
     rules: ['Respect line calls and replay disputed points in amateur sessions.'],
-    fallbackLocations: ['Tenis Club Olimpia, Brașov', 'Terenuri Coresi, Brașov'],
   },
   volleyball: {
     overview: 'Team sport based on positioning, communication, and quick reflexes.',
@@ -52,7 +49,6 @@ const SPORT_DETAILS = {
       'Rotate correctly and keep coverage after each attack.',
     ],
     rules: ['Maximum 3 touches per side and no lifted carry on sets.'],
-    fallbackLocations: ['Sala Sporturilor Brașov', 'Parcul Sportiv Brașov'],
   },
   running: {
     overview: 'Accessible endurance sport for cardio, mobility, and mental clarity.',
@@ -62,7 +58,6 @@ const SPORT_DETAILS = {
       'Pick routes with safe lighting and stable surfaces.',
     ],
     rules: ['Run on the right side on shared tracks and respect walkers.'],
-    fallbackLocations: ['Parcul Nicolae Titulescu, Brașov', 'Lacul Noua, Brașov'],
   },
   swimming: {
     overview: 'Low-impact full-body training with high cardio benefits.',
@@ -72,7 +67,6 @@ const SPORT_DETAILS = {
       'Use goggles and cap to keep sessions consistent.',
     ],
     rules: ['Shower before entering the pool and respect lane speed.'],
-    fallbackLocations: ['Paradisul Acvatic, Brașov', 'Bazin Sala Sporturilor, Brașov'],
   },
   workout: {
     overview: 'Bodyweight and functional movement sessions in open spaces.',
@@ -82,7 +76,6 @@ const SPORT_DETAILS = {
       'Use progressive overload week by week.',
     ],
     rules: ['Control descents and avoid dropping from bars when crowded.'],
-    fallbackLocations: ['Parcul Tractorul - Street Workout', 'Parc Calisthenics Aleea Mercur'],
   },
   gym: {
     overview: 'Strength and conditioning training with structured progression.',
@@ -92,7 +85,6 @@ const SPORT_DETAILS = {
       'Rest 2-3 minutes on heavy sets for better quality reps.',
     ],
     rules: ['Use spotters on heavy lifts and rerack all equipment.'],
-    fallbackLocations: ['Dr.FIT Brașov', '18GYM Coresi', 'World Class AFI Brașov', 'Evolution Fitness'],
   },
   climbing: {
     overview: 'Technical sport combining grip strength, planning, and mobility.',
@@ -102,7 +94,6 @@ const SPORT_DETAILS = {
       'Take short rests between hard attempts.',
     ],
     rules: ['Always check harness, knot, and belay before climbing.'],
-    fallbackLocations: ['Natural High, Brașov', 'Pietrele lui Solomon'],
   },
 }
 
@@ -125,7 +116,7 @@ export default function DiscoverSportsPanel({ availableSports = [] }) {
       <header className="dashboard-panel__header">
         <h2>Discover sports</h2>
         <p className="dashboard-panel__subtitle">
-          Explore all sports, expand each one for tips, rules, and map locations.
+          Explore all sports — expand each one for tips, rules, and open the map for locations.
         </p>
       </header>
 
@@ -133,10 +124,6 @@ export default function DiscoverSportsPanel({ availableSports = [] }) {
         {sports.map((sport) => {
           const isExpanded = expandedSportKey === sport.key
           const details = SPORT_DETAILS[sport.key] ?? createGenericDetails(sport.displayName)
-          const curatedLocations = CURATED_BRASOV_VENUES[sport.key] ?? []
-          const visibleLocations = curatedLocations.length
-            ? curatedLocations.map((item) => item.label)
-            : details.fallbackLocations
 
           return (
             <article key={sport.key} className={`card discover-sport-card ${isExpanded ? 'is-expanded' : ''}`}>
@@ -173,24 +160,16 @@ export default function DiscoverSportsPanel({ availableSports = [] }) {
                     </section>
                   </div>
 
-                  <section className="discover-sport-card__locations">
-                    <h4>Locatii in Brașov</h4>
-                    <ul>
-                      {visibleLocations.map((location) => (
-                        <li key={location}>{location}</li>
-                      ))}
-                    </ul>
-                    <div className="discover-sport-card__actions">
-                      <button type="button" onClick={() => setMapSport(sport)}>
-                        Open map for {sport.displayName}
-                      </button>
-                      {selectedLocations[sport.key] && (
-                        <p className="discover-sport-card__selected-location">
-                          Selected from map: {selectedLocations[sport.key]}
-                        </p>
-                      )}
-                    </div>
-                  </section>
+                  <div className="discover-sport-card__actions">
+                    <button type="button" onClick={() => setMapSport(sport)}>
+                      Open map for {sport.displayName}
+                    </button>
+                    {selectedLocations[sport.key] && (
+                      <p className="discover-sport-card__selected-location">
+                        Selected from map: {selectedLocations[sport.key]}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
             </article>
@@ -299,7 +278,6 @@ function createGenericDetails(displayName) {
       'Use proper hydration and post-session recovery.',
     ],
     rules: ['Play fair, communicate clearly, and prioritize safety in group sessions.'],
-    fallbackLocations: ['Parcul Sportiv Brașov', 'Zona centrală Brașov'],
   }
 }
 

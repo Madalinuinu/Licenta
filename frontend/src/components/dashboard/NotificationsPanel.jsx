@@ -6,15 +6,41 @@ import {
   respondToCommunityInvite,
   subscribeCommunitiesUpdates,
 } from '../../utils/communitiesStorage.js'
+import {
+  buildGoogleMapsLocationUrl,
+  buildLobbyNotificationFeed,
+  dismissLobbyReminder,
+  markLobbyNotificationRead,
+  subscribeLobbyNotificationsUpdates,
+} from '../../utils/lobbyNotificationsStorage.js'
 
-export default function NotificationsPanel({ user, invites, onViewLobby, onAccept, onDecline }) {
+export default function NotificationsPanel({
+  user,
+  invites,
+  activeLobbies = [],
+  onViewLobby,
+  onAccept,
+  onDecline,
+  onOpenLobby,
+}) {
   const [refreshTick, setRefreshTick] = useState(0)
+  const [timeTick, setTimeTick] = useState(0)
   const [communityStatus, setCommunityStatus] = useState('')
   const [communityError, setCommunityError] = useState('')
 
   useEffect(() => {
     const unsubscribe = subscribeCommunitiesUpdates(() => setRefreshTick((value) => value + 1))
     return unsubscribe
+  }, [])
+
+  useEffect(() => {
+    const unsubscribe = subscribeLobbyNotificationsUpdates(() => setRefreshTick((value) => value + 1))
+    return unsubscribe
+  }, [])
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setTimeTick((value) => value + 1), 60_000)
+    return () => window.clearInterval(intervalId)
   }, [])
 
   useEffect(() => {
@@ -41,6 +67,16 @@ export default function NotificationsPanel({ user, invites, onViewLobby, onAccep
     }
     return getPendingCommunityJoinRequests(user.userId)
   }, [refreshTick, user?.userId])
+
+  const lobbyNotifications = useMemo(() => {
+    if (!user?.userId) {
+      return []
+    }
+    return buildLobbyNotificationFeed({
+      userId: user.userId,
+      activeLobbies,
+    })
+  }, [activeLobbies, refreshTick, timeTick, user?.userId])
 
   function handleCommunityInviteDecision(invite, accept) {
     if (!user?.userId) {
@@ -76,6 +112,33 @@ export default function NotificationsPanel({ user, invites, onViewLobby, onAccep
     } catch (requestError) {
       setCommunityError(requestError.message)
     }
+  }
+
+  function handleOpenLobbyNotification(notification) {
+    if (!notification?.lobbyId) {
+      return
+    }
+
+    if (notification.type === 'joined') {
+      markLobbyNotificationRead({ notificationId: notification.id, userId: user.userId })
+    } else {
+      dismissLobbyReminder({ reminderKey: notification.id, userId: user.userId })
+    }
+
+    onOpenLobby?.(notification.lobbyId)
+  }
+
+  function handleDismissLobbyNotification(notification) {
+    if (!user?.userId || !notification) {
+      return
+    }
+
+    if (notification.type === 'joined') {
+      markLobbyNotificationRead({ notificationId: notification.id, userId: user.userId })
+      return
+    }
+
+    dismissLobbyReminder({ reminderKey: notification.id, userId: user.userId })
   }
 
   return (
@@ -119,6 +182,90 @@ export default function NotificationsPanel({ user, invites, onViewLobby, onAccep
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card dashboard-panel__card">
+        <h3>Lobby notifications</h3>
+        {lobbyNotifications.length === 0 ? (
+          <p className="dashboard-panel__placeholder">No lobby updates yet.</p>
+        ) : (
+          <div className="dashboard-social__requests notifications-panel__lobby-feed">
+            {lobbyNotifications.map((notification) => {
+              const mapsUrl = buildGoogleMapsLocationUrl(
+                notification.location,
+                notification.locationLat,
+                notification.locationLon,
+                notification.sport,
+              )
+
+              return (
+                <div
+                  key={notification.id}
+                  className={`dashboard-social__friend-row dashboard-social__invite-row lobby-notification-row ${
+                    notification.isUnread ? 'lobby-notification-row--unread' : ''
+                  }`}
+                >
+                  <div className="dashboard-social__invite-text">
+                    {notification.type === 'joined' && (
+                      <>
+                        You joined <em>{notification.sport}</em> at <em>{notification.location}</em>.
+                      </>
+                    )}
+                    {notification.type === 'today_reminder' && (
+                      <>
+                        The lobby you joined — <em>{notification.sport}</em> at <em>{notification.location}</em> — will
+                        be today!
+                      </>
+                    )}
+                    {notification.type === 'soon_reminder' && (
+                      <>
+                        Less than 1 hour until <em>{notification.sport}</em> starts —{' '}
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="lobby-location-link"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          see location
+                        </a>
+                      </>
+                    )}
+                  </div>
+                  <div className="dashboard-social__friend-actions notifications-panel__actions">
+                    {(notification.type === 'joined' || notification.type === 'today_reminder') && (
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleOpenLobbyNotification(notification)}
+                      >
+                        {notification.type === 'joined' ? 'Open to see' : 'Open lobby'}
+                      </button>
+                    )}
+                    {notification.type === 'soon_reminder' && (
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleOpenLobbyNotification(notification)}
+                      >
+                        Open lobby
+                      </button>
+                    )}
+                    {notification.isUnread && (
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => handleDismissLobbyNotification(notification)}
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         )}
       </section>

@@ -233,6 +233,18 @@ export function getActiveLobbies({ sport = '', search = '', sort = 'date', visib
   return request(`/api/lobbies/active${query ? `?${query}` : ''}`)
 }
 
+export function getLobbyStats({ visibleCommunityIds = [] } = {}) {
+  const params = new URLSearchParams()
+  for (const communityId of visibleCommunityIds ?? []) {
+    if (!communityId) {
+      continue
+    }
+    params.append('communityId', String(communityId))
+  }
+  const query = params.toString()
+  return request(`/api/stats/lobbies${query ? `?${query}` : ''}`)
+}
+
 export function getLobby(lobbyId) {
   return request(`/api/lobbies/${lobbyId}`)
 }

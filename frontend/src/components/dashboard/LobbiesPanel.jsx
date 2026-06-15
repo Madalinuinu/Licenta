@@ -4,6 +4,7 @@ import {
   normalizeSportLabelToEnglish,
 } from '../../utils/sportLabels.js'
 import { classifyVenuePricingFromLocation, getVenuePricingLabel, VENUE_PRICING } from '../../utils/venuePricing.js'
+import LobbyCountdown from '../LobbyCountdown.jsx'
 import LocationMapPicker, { CURATED_BRASOV_VENUES } from './LocationMapPicker.jsx'
 
 export default function LobbiesPanel({
@@ -459,7 +460,7 @@ export default function LobbiesPanel({
             value={filters.sort}
             onChange={(event) => onUpdateFilter('sort', event.target.value)}
           >
-            <option value="date">Sort: date</option>
+            <option value="date">Sort: start time</option>
             <option value="spots">Sort: open spots</option>
             <option value="recommended">Sort: recommended</option>
           </select>
@@ -484,6 +485,7 @@ export default function LobbiesPanel({
 
             return (
               <li key={lobby.id} className={`lobby-item ${isRecommended ? 'recommended' : ''}`}>
+                <LobbyCountdown dateTime={lobby.dateTime} className="lobby-item__countdown" />
                 <div className="lobby-item__content">
                   <h4 className="lobby-item__title">
                     {lobby.sport} —{' '}
