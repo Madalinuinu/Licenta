@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import CommunityAvatar from '../CommunityAvatar.jsx'
+import LobbyCountdown from '../LobbyCountdown.jsx'
 import { listFriends, subscribeSocialUpdates } from '../../utils/friendRequestsStorage.js'
 import { listKnownUsers, subscribeKnownUsersUpdates } from '../../utils/knownUsersStorage.js'
 import { classifyVenuePricingFromLocation, getVenuePricingLabel, VENUE_PRICING } from '../../utils/venuePricing.js'
@@ -1378,6 +1379,7 @@ export default function CommunitiesPanel({
                   <div className="communities-members-list communities-members-list--scrollable">
                     {communityLobbies.map((lobby) => (
                       <article key={`community-lobby:${openedCommunity.id}:${lobby.id}`} className="lobby-item">
+                        <LobbyCountdown dateTime={lobby.dateTime} className="lobby-item__countdown" />
                         <div className="lobby-item__content">
                           <h4 className="lobby-item__title">
                             {lobby.sport} -{' '}

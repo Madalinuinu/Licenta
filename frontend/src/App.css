@@ -94,6 +94,7 @@ button:disabled {
 }
 
 .lobby-item {
+  position: relative;
   border: 1px solid #e1e5eb;
   border-radius: 8px;
   padding: 12px;
@@ -101,6 +102,37 @@ button:disabled {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
   align-items: end;
+}
+
+.lobby-countdown {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #1f4fd6;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lobby-item__countdown {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+}
+
+.lobby-detail-meta__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-detail-countdown {
+  font-size: 0.82rem;
 }
 
 .lobby-item h3 {
@@ -113,6 +145,7 @@ button:disabled {
 
 .lobby-item__content {
   min-width: 0;
+  padding-right: 92px;
 }
 
 .lobby-item__title {
@@ -146,6 +179,11 @@ button:disabled {
   .lobby-item {
     grid-template-columns: 1fr;
     min-height: 0;
+  }
+
+  .lobby-item__content {
+    padding-right: 0;
+    padding-top: 28px;
   }
 
   .lobby-actions {
@@ -2738,6 +2776,15 @@ body.signin-route #root {
   justify-content: center;
 }
 
+.lobby-notification-row--unread {
+  border-color: #b8ccf8;
+  background: #f7faff;
+}
+
+.notifications-panel__lobby-feed .lobby-location-link {
+  font-weight: 600;
+}
+
 .badge-online {
   background: #e8f5e9;
   color: #1f6d34;
@@ -3432,6 +3479,193 @@ body.signin-route #root {
 @media (max-width: 860px) {
   .discover-sport-card__columns {
     grid-template-columns: 1fr;
+  }
+}
+
+.statistics-panel__header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.statistics-panel__refresh {
+  flex-shrink: 0;
+  border: 1px solid #d8deea;
+  border-radius: 10px;
+  background: #f7f9fd;
+  color: #2f3d52;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.statistics-panel__refresh:hover:not(:disabled) {
+  background: #eef3fb;
+}
+
+.statistics-panel__refresh:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.statistics-panel__updated {
+  margin: 6px 0 0;
+  color: #6b7a90;
+  font-size: 0.9rem;
+}
+
+.statistics-panel__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.statistics-panel__hint {
+  margin: 0;
+  color: #6b7a90;
+  font-size: 0.92rem;
+}
+
+.statistics-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.statistics-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid #e4e9f2;
+  border-radius: 12px;
+  background: #fbfcfe;
+}
+
+.statistics-list__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.statistics-list__title {
+  font-weight: 600;
+  color: #243247;
+}
+
+.statistics-list__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  justify-content: flex-end;
+}
+
+.statistics-metric {
+  color: #556579;
+  font-size: 0.92rem;
+}
+
+.statistics-metric strong {
+  color: #243247;
+}
+
+.stats-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #e8efff;
+  color: #2f5fd0;
+  font-weight: 700;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.statistics-areas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.statistics-area-card {
+  border: 1px solid #e4e9f2;
+  border-radius: 12px;
+  background: #fbfcfe;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.statistics-area-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.statistics-area-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.statistics-area-card__title-row h4 {
+  margin: 0;
+  font-size: 1rem;
+  color: #243247;
+}
+
+.statistics-area-card__sports {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid #e8edf5;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.statistics-area-card__sports li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.92rem;
+}
+
+.statistics-area-card__sport-name {
+  font-weight: 600;
+  color: #415067;
+}
+
+.statistics-area-card__sport-metrics {
+  color: #6b7a90;
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .statistics-list__item,
+  .statistics-area-card__header,
+  .statistics-area-card__sports li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .statistics-list__metrics,
+  .statistics-area-card__sport-metrics {
+    justify-content: flex-start;
+    text-align: left;
   }
 }
 

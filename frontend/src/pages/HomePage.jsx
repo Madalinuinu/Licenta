@@ -8,6 +8,7 @@ import FriendsPanel from '../components/dashboard/FriendsPanel.jsx'
 import LobbiesPanel from '../components/dashboard/LobbiesPanel.jsx'
 import NotificationsPanel from '../components/dashboard/NotificationsPanel.jsx'
 import ProfilePanel from '../components/dashboard/ProfilePanel.jsx'
+import StatisticsPanel from '../components/dashboard/StatisticsPanel.jsx'
 import LobbyDetailPanel from '../components/LobbyDetailPanel.jsx'
 import UserQuickProfileModal from '../components/UserQuickProfileModal.jsx'
 import LobbyInvitePopup from '../components/LobbyInvitePopup.jsx'
@@ -30,10 +31,17 @@ import {
   markLobbyInviteAccepted,
   subscribeLobbyInvitesUpdates,
 } from '../utils/lobbyInvitesStorage.js'
+import {
+  buildLobbyNotificationFeed,
+  clearLobbyNotificationsForLobby,
+  pruneLobbyNotifications,
+  recordLobbyJoinedNotification,
+  subscribeLobbyNotificationsUpdates,
+} from '../utils/lobbyNotificationsStorage.js'
 import { listCommunities, getPendingCommunityInvites, getPendingCommunityJoinRequests, respondToCommunityJoinRequest, subscribeCommunitiesUpdates } from '../utils/communitiesStorage.js'
 import { areFriends, listFriends } from '../utils/friendRequestsStorage.js'
 
-const VALID_SECTIONS = new Set(['lobbies', 'notifications', 'discover-sports', 'communities', 'profile', 'friends'])
+const VALID_SECTIONS = new Set(['lobbies', 'notifications', 'discover-sports', 'communities', 'profile', 'friends', 'statistics'])
 
 export default function HomePage() {
   const location = useLocation()
@@ -59,6 +67,7 @@ export default function HomePage() {
   const [chatFriend, setChatFriend] = useState(null)
   const [isSocialCollapsed, setIsSocialCollapsed] = useState(false)
   const [inviteTick, setInviteTick] = useState(0)
+  const [lobbyNotificationsTick, setLobbyNotificationsTick] = useState(0)
   const [communitiesTick, setCommunitiesTick] = useState(0)
   const [hiddenInviteIds, setHiddenInviteIds] = useState([])
   const [hiddenJoinRequestIds, setHiddenJoinRequestIds] = useState([])
@@ -114,8 +123,21 @@ export default function HomePage() {
   }, [communitiesTick, user?.userId])
 
   const notificationCount = useMemo(() => {
-    return pendingLobbyInvites.length + pendingCommunityInvites.length + pendingCommunityJoinRequests.length
-  }, [pendingLobbyInvites, pendingCommunityInvites, pendingCommunityJoinRequests])
+    const lobbyUpdates = user?.userId
+      ? buildLobbyNotificationFeed({
+          userId: user.userId,
+          activeLobbies: communityVisibleLobbies,
+        }).filter((item) => item.isUnread).length
+      : 0
+    return pendingLobbyInvites.length + pendingCommunityInvites.length + pendingCommunityJoinRequests.length + lobbyUpdates
+  }, [
+    pendingLobbyInvites,
+    pendingCommunityInvites,
+    pendingCommunityJoinRequests,
+    user?.userId,
+    communityVisibleLobbies,
+    lobbyNotificationsTick,
+  ])
 
   const myCommunities = useMemo(() => {
     if (!user?.userId) {
@@ -169,6 +191,22 @@ export default function HomePage() {
   useEffect(() => {
     getSports().then(setAvailableSports).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (!user?.userId) {
+      return
+    }
+    setLobbyNotificationsTick((value) => value + 1)
+    const unsubscribe = subscribeLobbyNotificationsUpdates(() => setLobbyNotificationsTick((value) => value + 1))
+    return unsubscribe
+  }, [user?.userId])
+
+  useEffect(() => {
+    if (!user?.userId) {
+      return
+    }
+    pruneLobbyNotifications({ userId: user.userId, activeLobbies: communityVisibleLobbies })
+  }, [user?.userId, communityVisibleLobbies])
 
   useEffect(() => {
     if (!user?.userId) {
@@ -412,7 +450,8 @@ export default function HomePage() {
     setGlobalError('')
     setSuccessMessage('')
     try {
-      await joinLobby(lobbyId, user.userId)
+      const updated = await joinLobby(lobbyId, user.userId)
+      recordLobbyJoinedNotification({ userId: user.userId, lobby: updated })
       setSuccessMessage('You joined the lobby.')
       await refreshLobbies()
     } catch (error) {
@@ -432,6 +471,7 @@ export default function HomePage() {
     setSuccessMessage('')
     try {
       const result = await leaveLobby(lobbyId, user.userId)
+      clearLobbyNotificationsForLobby({ userId: user.userId, lobbyId })
       setSuccessMessage(
         result?.deleted ? 'Lobby closed — no participants remaining.' : 'You left the lobby.',
       )
@@ -462,7 +502,8 @@ export default function HomePage() {
     setGlobalError('')
     setSuccessMessage('')
     try {
-      await joinLobby(invite.lobbyId, user.userId)
+      const updated = await joinLobby(invite.lobbyId, user.userId)
+      recordLobbyJoinedNotification({ userId: user.userId, lobby: updated })
       markLobbyInviteAccepted({ inviteId: invite.id, receiverId: user.userId })
       setSuccessMessage('Invite accepted. You joined the lobby.')
       setHiddenInviteIds((current) => current.filter((id) => id !== invite.id))
@@ -555,9 +596,11 @@ export default function HomePage() {
       <NotificationsPanel
         user={user}
         invites={pendingLobbyInvites}
+        activeLobbies={communityVisibleLobbies}
         onViewLobby={handleViewLobbyFromInvite}
         onAccept={handleAcceptLobbyInvite}
         onDecline={handleDeclineLobbyInvite}
+        onOpenLobby={handleOpenChat}
       />
     )
   } else if (activeSection === 'discover-sports') {
@@ -582,6 +625,8 @@ export default function HomePage() {
         onMessageUser={handleMessageUser}
       />
     )
+  } else if (activeSection === 'statistics') {
+    mainContent = <StatisticsPanel visibleCommunityIds={visibleCommunityIds} />
   } else if (selectedLobbyId) {
     mainContent = (
       <LobbyDetailPanel

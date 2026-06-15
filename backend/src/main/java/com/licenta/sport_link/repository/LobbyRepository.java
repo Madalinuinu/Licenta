@@ -17,6 +17,13 @@ public interface LobbyRepository extends JpaRepository<Lobby, Long> {
             """)
     List<Lobby> findActiveLobbiesWithParticipants(@Param("now") LocalDateTime now);
 
+    @Query("""
+            SELECT DISTINCT l FROM Lobby l
+            JOIN l.memberships m
+            ORDER BY l.dateTime DESC
+            """)
+    List<Lobby> findAllLobbiesWithParticipants();
+
     List<Lobby> findByHost_Id(Long hostId);
 
     @Query("SELECT DISTINCT l FROM Lobby l JOIN l.memberships m WHERE m.user.id = :userId")

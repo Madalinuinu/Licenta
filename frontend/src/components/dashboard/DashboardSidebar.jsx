@@ -5,6 +5,7 @@ const NAV_ITEMS = [
   { id: 'communities', label: 'Communities' },
   { id: 'profile', label: 'Profile' },
   { id: 'friends', label: 'Friends' },
+  { id: 'statistics', label: 'Statistics' },
 ]
 
 export default function DashboardSidebar({ activeSection, onSelect, onLogout, notificationCount = 0 }) {

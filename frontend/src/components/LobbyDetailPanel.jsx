@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import LobbyCountdown from './LobbyCountdown.jsx'
 import {
   closeLobby,
   getLobby,
@@ -21,6 +22,7 @@ import {
   subscribeLobbyChatUpdates,
 } from '../utils/lobbyChatStorage.js'
 import { rememberKnownUsers } from '../utils/knownUsersStorage.js'
+import { recordLobbyJoinedNotification } from '../utils/lobbyNotificationsStorage.js'
 import { classifyVenuePricingFromLocation, getVenuePricingLabel } from '../utils/venuePricing.js'
 
 export default function LobbyDetailPanel({
@@ -95,6 +97,7 @@ export default function LobbyDetailPanel({
     setError('')
     try {
       const updated = await joinLobby(lobbyId, user.userId)
+      recordLobbyJoinedNotification({ userId: user.userId, lobby: updated })
       setLobby(updated)
       setSuccess('You joined the lobby.')
       onChanged?.()
@@ -272,8 +275,9 @@ export default function LobbyDetailPanel({
         {success && <p className="message success">{success}</p>}
 
         <div className="lobby-detail-meta">
-          <p>
+          <p className="lobby-detail-meta__start">
             <strong>Start:</strong> {formatLobbyDateTime(lobby.dateTime)}
+            {!hasStarted && <LobbyCountdown dateTime={lobby.dateTime} className="lobby-detail-countdown" />}
           </p>
           <p>
             <strong>Venue type:</strong> {getVenuePricingLabel(venuePricing)}

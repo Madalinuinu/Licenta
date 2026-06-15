@@ -4,17 +4,25 @@ import com.licenta.sport_link.domain.Lobby;
 import com.licenta.sport_link.domain.LobbyMembership;
 import com.licenta.sport_link.domain.Sport;
 import com.licenta.sport_link.domain.UserAccount;
+import com.licenta.sport_link.dto.AreaPopularityStat;
+import com.licenta.sport_link.dto.AreaSportStat;
 import com.licenta.sport_link.dto.CreateLobbyRequest;
 import com.licenta.sport_link.dto.LobbyResponse;
+import com.licenta.sport_link.dto.LobbyStatsResponse;
+import com.licenta.sport_link.dto.SportPopularityStat;
 import com.licenta.sport_link.dto.UpdateLobbyRequest;
 import com.licenta.sport_link.repository.LobbyMembershipRepository;
 import com.licenta.sport_link.repository.LobbyRepository;
 import com.licenta.sport_link.repository.UserAccountRepository;
 import com.licenta.sport_link.util.SportMatcher;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -101,6 +109,151 @@ public class LobbyService {
                         SportMatcher.matchesPreferred(lobby.getSport(), preferredSports)
                 ))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public LobbyStatsResponse getLobbyStats(Long userId, Set<String> visibleCommunityIds) {
+        Set<String> normalizedCommunityIds = normalizeCommunityIds(visibleCommunityIds);
+        List<Lobby> activeLobbies = lobbyRepository.findActiveLobbiesWithParticipants(LocalDateTime.now()).stream()
+                .filter(lobby -> lobby.getParticipantCount() > 0)
+                .filter(lobby -> isVisibleForCommunities(lobby, normalizedCommunityIds))
+                .toList();
+        List<Lobby> allTimeLobbies = lobbyRepository.findAllLobbiesWithParticipants().stream()
+                .filter(lobby -> lobby.getParticipantCount() > 0)
+                .filter(lobby -> isVisibleForCommunities(lobby, normalizedCommunityIds))
+                .toList();
+
+        return new LobbyStatsResponse(
+                buildPopularSports(allTimeLobbies),
+                buildPopulatedAreas(activeLobbies),
+                LocalDateTime.now()
+        );
+    }
+
+    private List<SportPopularityStat> buildPopularSports(List<Lobby> lobbies) {
+        Map<String, SportAccumulator> bySport = new HashMap<>();
+
+        for (Lobby lobby : lobbies) {
+            String sport = lobby.getSport().trim();
+            SportAccumulator accumulator = bySport.computeIfAbsent(sport, ignored -> new SportAccumulator(sport));
+            accumulator.lobbyCount += 1;
+            for (LobbyMembership membership : lobby.getMemberships()) {
+                accumulator.uniqueUserIds.add(membership.getUser().getId());
+            }
+        }
+
+        List<SportAccumulator> ranked = bySport.values().stream()
+                .sorted(Comparator
+                        .comparingInt((SportAccumulator item) -> item.uniqueUserIds.size()).reversed()
+                        .thenComparing(Comparator.comparingInt((SportAccumulator item) -> item.lobbyCount).reversed())
+                        .thenComparing(item -> item.sport, String.CASE_INSENSITIVE_ORDER))
+                .limit(5)
+                .toList();
+
+        List<SportPopularityStat> stats = new ArrayList<>();
+        for (int index = 0; index < ranked.size(); index++) {
+            SportAccumulator item = ranked.get(index);
+            stats.add(new SportPopularityStat(
+                    index + 1,
+                    item.sport,
+                    item.uniqueUserIds.size(),
+                    item.lobbyCount
+            ));
+        }
+        return stats;
+    }
+
+    private List<AreaPopularityStat> buildPopulatedAreas(List<Lobby> lobbies) {
+        Map<String, AreaAccumulator> byLocation = new HashMap<>();
+
+        for (Lobby lobby : lobbies) {
+            String location = lobby.getLocation().trim();
+            AreaAccumulator accumulator = byLocation.computeIfAbsent(location, ignored -> new AreaAccumulator(location));
+            accumulator.totalPeople += lobby.getParticipantCount();
+            accumulator.lobbyCount += 1;
+            if (accumulator.locationLat == null && lobby.getLocationLat() != null) {
+                accumulator.locationLat = lobby.getLocationLat();
+            }
+            if (accumulator.locationLon == null && lobby.getLocationLon() != null) {
+                accumulator.locationLon = lobby.getLocationLon();
+            }
+
+            String sport = lobby.getSport().trim();
+            AreaSportAccumulator sportAccumulator = accumulator.sportsByName.computeIfAbsent(
+                    sport,
+                    ignored -> new AreaSportAccumulator(sport)
+            );
+            sportAccumulator.totalPeople += lobby.getParticipantCount();
+            sportAccumulator.lobbyCount += 1;
+        }
+
+        List<AreaAccumulator> ranked = byLocation.values().stream()
+                .sorted(Comparator
+                        .comparingInt((AreaAccumulator item) -> item.totalPeople).reversed()
+                        .thenComparing(Comparator.comparingInt((AreaAccumulator item) -> item.lobbyCount).reversed())
+                        .thenComparing(item -> item.location, String.CASE_INSENSITIVE_ORDER))
+                .limit(5)
+                .toList();
+
+        List<AreaPopularityStat> stats = new ArrayList<>();
+        for (int index = 0; index < ranked.size(); index++) {
+            AreaAccumulator item = ranked.get(index);
+            List<AreaSportStat> sports = item.sportsByName.values().stream()
+                    .sorted(Comparator
+                            .comparingInt((AreaSportAccumulator sportItem) -> sportItem.totalPeople).reversed()
+                            .thenComparing(Comparator.comparingInt((AreaSportAccumulator sportItem) -> sportItem.lobbyCount).reversed())
+                            .thenComparing(sportItem -> sportItem.sport, String.CASE_INSENSITIVE_ORDER))
+                    .map(sportItem -> new AreaSportStat(
+                            sportItem.sport,
+                            sportItem.totalPeople,
+                            sportItem.lobbyCount
+                    ))
+                    .toList();
+
+            stats.add(new AreaPopularityStat(
+                    index + 1,
+                    item.location,
+                    item.locationLat,
+                    item.locationLon,
+                    item.totalPeople,
+                    item.lobbyCount,
+                    sports
+            ));
+        }
+        return stats;
+    }
+
+    private static final class SportAccumulator {
+        private final String sport;
+        private final Set<Long> uniqueUserIds = new HashSet<>();
+        private int lobbyCount;
+
+        private SportAccumulator(String sport) {
+            this.sport = sport;
+        }
+    }
+
+    private static final class AreaAccumulator {
+        private final String location;
+        private Double locationLat;
+        private Double locationLon;
+        private int totalPeople;
+        private int lobbyCount;
+        private final Map<String, AreaSportAccumulator> sportsByName = new HashMap<>();
+
+        private AreaAccumulator(String location) {
+            this.location = location;
+        }
+    }
+
+    private static final class AreaSportAccumulator {
+        private final String sport;
+        private int totalPeople;
+        private int lobbyCount;
+
+        private AreaSportAccumulator(String sport) {
+            this.sport = sport;
+        }
     }
 
     @Transactional(readOnly = true)
